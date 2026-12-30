@@ -82,7 +82,7 @@ public sealed class SwSession : IDisposable
     /// <summary>True after a successful attach, until a disconnect is detected.</summary>
     public bool IsAttached => _attached;
 
-    /// <summary>The SOLIDWORKS revision ("33.1.2" = 2025 SP1.2) once attached.</summary>
+    /// <summary>The SOLIDWORKS revision ("33.5.0" = 2025 SP5, "33.1.2" = 2025 SP1.2) once attached.</summary>
     public string? Revision => _revision;
 
     /// <summary>The SLDWORKS.exe process id: from the attached instance, or by process lookup (works without COM).</summary>

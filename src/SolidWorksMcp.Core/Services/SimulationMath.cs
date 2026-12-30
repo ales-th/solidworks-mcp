@@ -576,6 +576,98 @@ internal static class SimulationMath
         _ => $"state_{state}",
     };
 
+    // ------------------------------------------------------------------ reading a saved study (sim_study)
+
+    /// <summary>swsRestraintType_e as a word.</summary>
+    public static string RestraintName(int code) => code switch
+    {
+        0 => "fixed", 1 => "immovable", 2 => "symmetric", 3 => "roller", 4 => "hinge",
+        5 => "reference_geometry", 6 => "flat_face", 7 => "cylindrical_faces", 8 => "spherical_surface", 9 => "cyclic_symmetry",
+        _ => $"type_{code}",
+    };
+
+    /// <summary>swsLoadsAndRestraintsType_e as a word.</summary>
+    public static string LoadTypeName(int code) => code switch
+    {
+        1 => "pressure", 2 => "fixture", 3 => "force", 4 => "gravity", 5 => "centrifugal", 6 => "temperature", 7 => "convection",
+        8 => "heat_power", 9 => "heat_flux", 10 => "radiation", 11 => "remote_load", 12 => "connector", 13 => "bearing_load",
+        14 => "velocity", 15 => "base_excitation", 31 => "distributed_mass", _ => $"type_{code}",
+    };
+
+    /// <summary>swsForceType_e: 0 force/moment components, 1 normal force, 2 torque.</summary>
+    public static string ForceTypeName(int code) => code switch { 0 => "force_or_moment", 1 => "normal", 2 => "torque", _ => $"type_{code}" };
+
+    /// <summary>swsPressureType_e: 0 normal, 1 along reference geometry.</summary>
+    public static string PressureTypeName(int code) => code switch { 0 => "normal", 1 => "reference_geometry", _ => $"type_{code}" };
+
+    /// <summary>swsMeshType_e as a word.</summary>
+    public static string MeshTypeName(int code) => code switch
+    {
+        0 => "solid", 1 => "mid_surface", 2 => "surfaces", 3 => "mixed", 4 => "beam", _ => $"type_{code}",
+    };
+
+    /// <summary>swsMaterialSource_e: where Simulation took a body's material from.</summary>
+    public static string MaterialSourceName(int code) => code switch
+    {
+        0 => "solidworks", 1 => "custom", 2 => "centor_library", 3 => "library", _ => $"type_{code}",
+    };
+
+    /// <summary>swsSolverType_e as a word.</summary>
+    public static string SolverName(int code) => code switch
+    {
+        0 => "automatic", 1 => "direct_sparse", 2 => "ffe_plus", 5 => "casi", 6 => "abaqus", 7 => "intel", 8 => "intel_cluster",
+        _ => $"type_{code}",
+    };
+
+    /// <summary>swsMeshCompatibility_e: 0 compatible, 1 incompatible.</summary>
+    public static string MeshCompatibilityName(int code) => code switch { 0 => "compatible", 1 => "incompatible", _ => $"type_{code}" };
+
+    /// <summary>swsContactSetTypeStaticNonLinear_e as a word (local contact sets of static and nonlinear studies).</summary>
+    public static string ContactSetName(int code) => code switch
+    {
+        0 => "no_penetration", 1 => "bonded", 2 => "shrink_fit", 3 => "free", 4 => "virtual_wall", _ => $"type_{code}",
+    };
+
+    /// <summary>
+    /// A local contact set's type: static and nonlinear sets use swsContactSetTypeStaticNonLinear_e; thermal sets use
+    /// swsContactSetTypeThermal_e (0 thermal resistance, 1 bonded, 2 insulated).
+    /// </summary>
+    public static string ContactSetName(int studyType, int code) => studyType == 3
+        ? code switch { 0 => "thermal_resistance", 1 => "bonded", 2 => "insulated", _ => $"type_{code}" }
+        : ContactSetName(code);
+
+    /// <summary>
+    /// A study's global contact type. Static, nonlinear, frequency and buckling studies use swsContactType_e (bonded 0,
+    /// free 1, no_penetration 2, VERIFIED for static); thermal studies use swsContactSetTypeThermal_e.
+    /// </summary>
+    public static string GlobalContactName(int studyType, int code) => studyType == 3
+        ? code switch { 0 => "thermal_resistance", 1 => "bonded", 2 => "insulated", _ => $"type_{code}" }
+        : ContactName(code);
+
+    /// <summary>swsForceUnit_e to newtons: 0 N, 1 lbf, 2 kgf.</summary>
+    public static double ForceToN(double value, int unit) => unit switch
+    {
+        0 => value, 1 => value * 4.4482216152605, 2 => value * 9.80665, _ => value,
+    };
+
+    /// <summary>swsForceUnit_e as moment units, to newton metres: 0 N·m, 1 lbf·in, 2 kgf·cm.</summary>
+    public static double MomentToNm(double value, int unit) => unit switch
+    {
+        0 => value, 1 => value * 0.1129848290276167, 2 => value * 0.0980665, _ => value,
+    };
+
+    /// <summary>swsPressureUnit_e to MPa: 0 Pa, 1 psi, 2 kgf/cm², 3 MPa.</summary>
+    public static double PressureToMpa(double value, int unit) => unit switch
+    {
+        0 => value / 1e6, 1 => value * 6894.757293168 / 1e6, 2 => value * 98066.5 / 1e6, 3 => value, _ => value / 1e6,
+    };
+
+    /// <summary>swsTemperatureUnit_e to °C: 0 kelvin, 1 fahrenheit, 2 celsius.</summary>
+    public static double TemperatureToC(double value, int unit) => unit switch
+    {
+        0 => value - KelvinOffset, 1 => (value - 32) * 5 / 9, 2 => value, _ => value,
+    };
+
     /// <summary>What to do about a non-zero RunAnalysis status (swsRunAnalysisError_e).</summary>
     public static string RunHint(int code) => code switch
     {

@@ -7,7 +7,7 @@ Thanks for helping. This file states the rules every tool follows. The plan of r
 
 ## Prerequisites
 - Windows 10/11 x64, the .NET 11 SDK, and git.
-- A SOLIDWORKS installation (tested: 2025 SP1.2) to build Core, the Server and the live tests.
+- A SOLIDWORKS installation (tested: 2025 SP5 since 0.1.1; 0.1.0 used 2025 SP1.2) to build Core, the Server and the live tests.
   - The interop assemblies come from `<SOLIDWORKS>\api\redist`. The build finds them through `SOLIDWORKS_DIR` or the
     registry.
   - **Never commit them**, typelib dumps or API-help text. `tools/check_repo.py` enforces this.

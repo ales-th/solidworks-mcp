@@ -352,6 +352,47 @@ public class SimulationMathTests
         Assert.Empty(SimulationMath.ParseLoads(null, allowNone: true));
         Assert.Equal(ErrorCodes.InvalidArgument, Assert.Throws<SwException>(() => SimulationMath.ParseLoads([])).Code);
     }
+
+    // ------------------------------------------------------------------ reading a saved study (sim_study)
+
+    [Fact]
+    public void Load_fixture_and_contact_kinds_are_named_from_their_api_codes()
+    {
+        Assert.Equal(["fixed", "roller", "hinge", "cyclic_symmetry"], new[] { 0, 3, 4, 9 }.Select(SimulationMath.RestraintName));
+        Assert.Equal("type_99", SimulationMath.RestraintName(99));
+        Assert.Equal(["pressure", "fixture", "force", "gravity", "temperature", "convection", "heat_power", "heat_flux", "remote_load", "distributed_mass"],
+            new[] { 1, 2, 3, 4, 6, 7, 8, 9, 11, 31 }.Select(SimulationMath.LoadTypeName));
+        Assert.Equal("type_17", SimulationMath.LoadTypeName(17));
+        Assert.Equal(["force_or_moment", "normal", "torque"], new[] { 0, 1, 2 }.Select(SimulationMath.ForceTypeName));
+        Assert.Equal(["normal", "reference_geometry"], new[] { 0, 1 }.Select(SimulationMath.PressureTypeName));
+        Assert.Equal(["solid", "mixed"], new[] { 0, 3 }.Select(SimulationMath.MeshTypeName));
+        Assert.Equal("library", SimulationMath.MaterialSourceName(3));
+        Assert.Equal(["automatic", "direct_sparse", "intel"], new[] { 0, 1, 7 }.Select(SimulationMath.SolverName));
+        Assert.Equal(["compatible", "incompatible"], new[] { 0, 1 }.Select(SimulationMath.MeshCompatibilityName));
+        Assert.Equal(["no_penetration", "bonded", "free"], new[] { 0, 1, 3 }.Select(x => SimulationMath.ContactSetName(x)));
+        Assert.Equal("thermal_resistance", SimulationMath.ContactSetName(3, 0));
+        Assert.Equal("bonded", SimulationMath.GlobalContactName(0, 0));
+        Assert.Equal("free", SimulationMath.GlobalContactName(0, 1));
+        Assert.Equal("insulated", SimulationMath.GlobalContactName(3, 2));
+    }
+
+    [Fact]
+    public void Study_values_are_converted_to_the_tool_units()
+    {
+        Assert.Equal(1, SimulationMath.ForceToN(1, 0));
+        Assert.Equal(4.4482216152605, SimulationMath.ForceToN(1, 1), 12);
+        Assert.Equal(9.80665, SimulationMath.ForceToN(1, 2), 12);
+        Assert.Equal(1, SimulationMath.MomentToNm(1, 0));
+        Assert.Equal(0.1129848290276167, SimulationMath.MomentToNm(1, 1), 12);
+        Assert.Equal(0.0980665, SimulationMath.MomentToNm(1, 2), 12);
+        Assert.Equal(0.1, SimulationMath.PressureToMpa(1e5, 0), 12);
+        Assert.Equal(0.006894757293168, SimulationMath.PressureToMpa(1, 1), 12);
+        Assert.Equal(0.0980665, SimulationMath.PressureToMpa(1, 2), 12);
+        Assert.Equal(0.1, SimulationMath.PressureToMpa(0.1, 3), 12);
+        Assert.Equal(100, SimulationMath.TemperatureToC(373.15, 0), 9);
+        Assert.Equal(100, SimulationMath.TemperatureToC(212, 1), 9);
+        Assert.Equal(100, SimulationMath.TemperatureToC(100, 2), 9);
+    }
 }
 
 /// <summary>The dialog rules of sim_static and sim_delete: progress windows are tolerated, prompts and errors are not.</summary>

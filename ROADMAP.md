@@ -81,10 +81,11 @@ exact check that proves it done, an estimate and a priority. [`docs/DESIGN.md`](
 
 ## Summary
 - **161 tools** in 15 toolsets, each verifying its own effect and rolling back on failure.
-- **Tests:** 425 live tests against SOLIDWORKS 2025 SP1.2 with exact oracles, 248 offline unit tests, 116 offline
-  contract tests, and 6 golden scenarios through the real MCP protocol (plate, enclosure, edit, assembly, drawing, sheet
-  metal), each within a call budget.
-- **Tested on** SOLIDWORKS Premium 2025 SP1.2 only. Source builds against the user's own interop; no binary release yet.
+- **Tests:** 425 live tests with exact oracles (run on SOLIDWORKS 2025 SP5 since 0.1.1; 0.1.0 used 2025 SP1.2),
+  248 offline unit tests, 116 offline contract tests, and 6 golden scenarios through the real MCP protocol (plate,
+  enclosure, edit, assembly, drawing, sheet metal), each within a call budget.
+- **Tested on** SOLIDWORKS Premium 2025 SP5 since 0.1.1 (0.1.0 was tested on 2025 SP1.2). Source builds against the
+  user's own interop; no binary release yet.
 - **Public** at github.com/soheil-mp/solidworks-mcp, MIT, CI on GitHub (repository guard, offline unit tests).
 - **Built in** 87 commits, 2026-10-22 to 2026-10-31.
 
@@ -122,7 +123,7 @@ exact check that proves it done, an estimate and a priority. [`docs/DESIGN.md`](
 | Automation (`automation`) | 1 | `vba_run`, off by default. |
 
 ## Known limitations today
-- Only SOLIDWORKS 2025 SP1.2 is tested; no prebuilt or signed binaries.
+- Only SOLIDWORKS 2025 SP5 is tested since 0.1.1 (0.1.0 used 2025 SP1.2); no prebuilt or signed binaries.
 - Experimental (working, but without the full oracle set or with API variants still recorded): `body_combine` add and
   common, `body_split`, `surface_revolve`, `surface_planar`, `surface_offset`, `surface_knit {trySolid}`,
   `sheetmetal_edge_flange`; tapped holes get thread geometry only with `SWMCP_EXPERIMENTAL=1`.

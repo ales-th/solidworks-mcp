@@ -79,6 +79,7 @@ public class SimulationExtrasLiveTests(LiveFixture fx) : LiveTest(fx)
         var sliding = await Sim.StaticAsync(new SimStaticRequest
         {
             Doc = doc, Material = "AISI 1020", FixedFaces = fixedEnds, Loads = [load], MeshSizeMm = 4,
+            KeepStudy = true, StudyName = "MCP contact inspect",
             Contacts =
             [
                 new SimContact
@@ -93,5 +94,14 @@ public class SimulationExtrasLiveTests(LiveFixture fx) : LiveTest(fx)
         double ratio = sliding.MaxDisplacementMm / bonded.MaxDisplacementMm;
         // One 20 mm beam (I ∝ 20³) against two 10 mm beams side by side (2 · 10³): four times softer.
         Assert.InRange(ratio, 3, 5);
+        // sim_study reads the local contact set back (and it is not suppressed).
+        var info = await Sim.StudyAsync(doc, "MCP contact inspect");
+        Assert.Equal(1, info.Contacts!.Sets);
+        var set = Assert.Single(info.Contacts.ContactSets);
+        Assert.Equal("no_penetration", set.Kind);
+        Assert.False(set.Suppressed);
+        Assert.Equal(1, set.SourceEntities);
+        Assert.Equal(1, set.TargetEntities);
+        await Sim.DeleteAsync(doc, null);
     }
 }

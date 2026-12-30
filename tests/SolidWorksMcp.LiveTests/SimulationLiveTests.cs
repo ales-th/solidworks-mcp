@@ -539,6 +539,157 @@ public class SimulationLiveTests(LiveFixture fx) : LiveTest(fx)
     }
 
     [Fact]
+    public async Task Sim_study_reads_back_the_setup_of_a_saved_static_study()
+    {
+        string doc = await CantileverAsync("sim_study_static");
+        bool addinBefore = await AddinLoadedAsync(doc);
+        var r = await StaticAsync(new SimStaticRequest
+        {
+            Doc = doc, FixedFaces = [FixedEnd],
+            Loads = [TopPressure(), new SimLoad { Kind = "force", Faces = [FreeEnd], ValueN = 100, Direction = Json("[0,-1,0]") }],
+            KeepStudy = true, StudyName = "MCP study test",
+        });
+        Assert.True(r.StudyKept);
+        try
+        {
+            var st = await Sim.StudyAsync(doc, "MCP study test");
+            Assert.Equal("MCP study test", st.Study);
+            Assert.Equal("static", st.Type);
+            Assert.Equal("Default", st.Configuration);
+            Assert.True(st.Active);
+            Assert.True(st.AddinLoaded);
+            Assert.True(st.HasResults);
+            Assert.Null(st.Message);
+            Assert.Null(st.Warnings);
+
+            // Mesh: current, solid, high quality, the same counts and size sim_static reported.
+            Assert.NotNull(st.Mesh);
+            Assert.Equal("current", st.Mesh!.State);
+            Assert.Equal("solid", st.Mesh.Type);
+            Assert.Equal("high", st.Mesh.Quality);
+            Assert.Equal(r.Mesh.Nodes, st.Mesh.Nodes);
+            Assert.Equal(r.Mesh.Elements, st.Mesh.Elements);
+            Assert.Equal(r.Mesh.ElementSizeMm, st.Mesh.ElementSizeMm!.Value, 1e-6);
+            Assert.Equal(0, st.Mesh.MeshControls);
+            Assert.Equal(0, st.Mesh.Beams);
+
+            // One material on one body, with its library properties.
+            var mat = Assert.Single(st.Materials!);
+            Assert.Equal("AISI 1020", mat.Name);
+            Assert.Equal(1, mat.Bodies);
+            Assert.Equal("library", mat.Source);
+            Assert.Equal(200, mat.YoungsModulusGpa!.Value, 0.5);
+            Assert.Equal(0.29, mat.PoissonRatio!.Value, 0.01);
+            Assert.Equal(7900, mat.DensityKgM3!.Value, 1e-6);
+            Assert.InRange(mat.YieldStrengthMpa!.Value, 300, 400); // 351.571 MPa
+
+            // The fixed fixture, active, on the face it was applied to.
+            var fixture = Assert.Single(st.Fixtures!);
+            Assert.Equal("fixed", fixture.Kind);
+            Assert.False(fixture.Suppressed);
+            Assert.Equal(1, fixture.Entities);
+            Assert.Null(fixture.ReferenceGeometry);
+
+            // Pressure 0.1 MPa normal to the top face; 100 N along -Y on the free end, read in the Front plane's axes.
+            Assert.Equal(2, st.Loads!.Count);
+            var pressure = Assert.Single(st.Loads!, l => l.Kind == "pressure");
+            Assert.Equal(0.1, pressure.PressureMpa!.Value, 1e-9);
+            Assert.Equal("normal", pressure.PressureType);
+            Assert.False(pressure.Suppressed);
+            Assert.Equal(1, pressure.Entities);
+            Assert.Null(pressure.Reversed);
+            var force = Assert.Single(st.Loads!, l => l.Kind == "force");
+            Assert.Equal("force_or_moment", force.ForceType);
+            Assert.Equal("Front", force.ReferenceGeometry);
+            Assert.False(force.Suppressed);
+            Assert.True(force.Entities >= 1);
+            Assert.Equal([0, -100, 0], force.ForceN!.Select(v => Math.Round(v, 6)));
+            Assert.Equal([0, -100, 0], force.GlobalForceN!.Select(v => Math.Round(v, 6)));
+            Assert.Null(force.MomentNm);
+            Assert.Null(force.NormalForceN);
+
+            // Contacts: no local sets or component contacts on the one-body study; the global contact and mesh option are read.
+            Assert.NotNull(st.Contacts);
+            Assert.Equal("free", st.Contacts!.Global);
+            Assert.Equal("compatible", st.Contacts.MeshCompatibility);
+            Assert.Equal(0, st.Contacts.Sets);
+            Assert.Empty(st.Contacts.ContactSets);
+            Assert.Empty(st.Contacts.Components);
+
+            // Static options as created (defaults).
+            Assert.NotNull(st.Options);
+            Assert.Equal("automatic", st.Options!.Solver);
+            Assert.False(st.Options.LargeDisplacement);
+            Assert.False(st.Options.SoftSpring);
+            Assert.False(st.Options.InertialRelief);
+            Assert.False(st.Options.InPlaneEffect);
+            Assert.False(st.Options.GlobalFriction);
+            Assert.False(st.Options.NoPenetration);
+            Assert.True(st.Options.FreeBodyForce);
+
+            // No name given: the active study is picked. A name that doesn't exist is ENTITY_NOT_FOUND and lists the studies.
+            Assert.Equal("MCP study test", (await Sim.StudyAsync(doc, null)).Study);
+            var missing = await Assert.ThrowsAsync<SwException>(() => Sim.StudyAsync(doc, "no such study"));
+            Assert.Equal(ErrorCodes.EntityNotFound, missing.Code);
+            Assert.Contains("MCP study test", missing.Hint);
+
+            var del = await Sim.DeleteAsync(doc, null);
+            Assert.Equal(["MCP study test"], del.Deleted);
+            var none = await Assert.ThrowsAsync<SwException>(() => Sim.StudyAsync(doc, null));
+            Assert.Equal(ErrorCodes.EntityNotFound, none.Code);
+            Assert.Contains("no Simulation study", none.Message);
+        }
+        finally
+        {
+            await Sim.DeleteAsync(doc, null);
+        }
+        await AssertCleanAsync(doc, addinBefore);
+    }
+
+    [Fact]
+    public async Task Sim_study_reads_back_a_kept_thermal_study()
+    {
+        string doc = await CantileverAsync("sim_study_thermal");
+        bool addinBefore = await AddinLoadedAsync(doc);
+        var r = await Sim.ThermalAsync(new SimStaticRequest
+        {
+            Doc = doc, KeepStudy = true, StudyName = "MCP thermal inspect",
+            Thermal =
+            [
+                new SimThermalLoad { Kind = "temperature", Faces = [FixedEnd], TemperatureC = 100 },
+                new SimThermalLoad { Kind = "convection", Faces = [FreeEnd], CoefficientWm2K = 100, AmbientC = 20 },
+            ],
+        });
+        Assert.True(r.StudyKept);
+        try
+        {
+            var st = await Sim.StudyAsync(doc, "MCP thermal inspect");
+            Assert.Equal("thermal", st.Type);
+            Assert.Equal("Default", st.Configuration);
+            Assert.True(st.Active);
+            Assert.True(st.HasResults);
+            Assert.Null(st.Warnings);
+            Assert.Equal("current", st.Mesh!.State);
+            Assert.Equal(r.Mesh.Nodes, st.Mesh.Nodes);
+            Assert.Equal("AISI 1020", Assert.Single(st.Materials!).Name);
+            Assert.Empty(st.Fixtures!);
+            Assert.Equal(2, st.Loads!.Count);
+            var temp = Assert.Single(st.Loads!, l => l.Kind == "temperature");
+            Assert.Equal(100, temp.TemperatureC!.Value, 6);
+            Assert.False(temp.Suppressed);
+            var conv = Assert.Single(st.Loads!, l => l.Kind == "convection");
+            Assert.Equal(100, conv.CoefficientWm2K!.Value, 6);
+            Assert.Equal(20, conv.AmbientC!.Value, 6);
+            Assert.Null(st.Options); // static options only
+        }
+        finally
+        {
+            await Sim.DeleteAsync(doc, null);
+        }
+        await AssertCleanAsync(doc, addinBefore);
+    }
+
+    [Fact]
     public async Task A_welded_square_tube_frame_is_analyzed_as_solids_with_its_miter_joints_bonded()
     {
         // 300 x 200 mm rectangle of 30 x 30 x 2.6 square tube, mitered: four structural-member bodies. Simulation

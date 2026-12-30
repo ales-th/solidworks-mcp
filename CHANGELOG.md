@@ -1,9 +1,19 @@
 # Changelog
 
+## 0.1.2 (2026-12-30)
+- New read-only tool `sim_study` in the simulation toolset: reads one saved Simulation study's setup without changing
+  anything or loading the add-in - type, configuration, mesh state/counts/quality/element size/mesh controls, beam
+  bodies, materials with properties, fixtures, decoded force/pressure/gravity/thermal loads (other kinds by name),
+  contacts, static solver options and the results flag.
+- Docs: verified Simulation study-reading recipes in `docs/solidworks-api-notes.md` §19; tool reference regenerated
+  (162 tools); README updated.
+- Tested on SOLIDWORKS 2025 SP5 (since 0.1.1; 0.1.0 was tested on SOLIDWORKS 2025 SP1.2).
+
 ## 0.1.1 (2026-12-30)
 - Fork release based on 0.1.0.
 - Upgraded to .NET 11: `net11.0-windows`, SDK `11.0.100` in `global.json`, `Microsoft.Extensions.Hosting` 11.0.1;
   removed explicit `Microsoft.Extensions.Logging.Abstractions` references; updated docs and `install.ps1` for .NET 11.
+- Tested on SOLIDWORKS 2025 SP5 (revision 33.5.0, Simulation 33.5.0.53); 0.1.0 was tested on 2025 SP1.2.
 - Simulation fixes (SOLIDWORKS 2025 SP5, Simulation 33.5.0.53):
   - weldment structural members are treated as solid bodies before fixtures/loads (Simulation's default beam bodies
     reject face fixtures/loads), and touching planar joints between converted bodies are bonded with local contact sets

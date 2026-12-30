@@ -115,6 +115,18 @@ public sealed class SimulationTools(SwSession session)
         CancellationToken cancellationToken = default) =>
         ResultJson.Serialize(await _svc.ListAsync(doc, cancellationToken));
 
+    [McpServerTool(Name = "sim_study", Title = "Inspect a simulation study's setup", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Inspect one saved Simulation study without changing it (read-only): type, configuration, mesh state, counts, quality, " +
+                 "element size, mesh controls and beam bodies; materials (bodies, source, E, Poisson, density, yield); fixtures; loads; contacts; " +
+                 "static solver options; whether results exist. Force, pressure, gravity and thermal loads are decoded (values in N, N·m, MPa, " +
+                 "m/s², °C; force/moment vectors also in the model axes via the reference plane); other load kinds are listed by name, kind and " +
+                 "count. Selects the active study when 'study' is omitted. Doesn't load the Simulation add-in.")]
+    public async Task<string> SimStudy(
+        [Description("Study name (default: the active study, or the only one in the document).")] string? study = null,
+        [Description(DocArg)] string? doc = null,
+        CancellationToken cancellationToken = default) =>
+        ResultJson.Serialize(await _svc.StudyAsync(doc, study, cancellationToken));
+
     [McpServerTool(Name = "sim_delete", Title = "Delete simulation studies", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
     [Description("Deletes Simulation studies: by default the ones this server created in the document (sim_static keepStudy); other studies " +
                  "only by name, and only in documents this server owns. Verified: gone from the study list. Unloads the add-in again if " +

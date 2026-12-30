@@ -1,6 +1,6 @@
 # solidworks-mcp: design and implementation plan
 
-Status: v0.1 in development · Tested: SOLIDWORKS 2025 SP1.2 Premium (English UI, Windows 11). Other versions: untested.
+Status: v0.1 in development · Tested: SOLIDWORKS 2025 SP5 Premium since 0.1.1 (0.1.0: 2025 SP1.2; English UI, Windows 11). Other versions: untested.
 License: MIT.
 
 This document is the plan of record. Every tool, convention and quality bar in this repository is defined here.
@@ -857,7 +857,7 @@ DriveWorksXpress.
 **Infrastructure.**
 - Batch operations in one call (export, properties and checks over a whole assembly) are the biggest efficiency gain
   for agents; WP3 starts them.
-- Versions other than 2025 SP1.2 are untested: collect results from users before a binary release (§10).
+- Versions other than 2025 SP5 are untested (current baseline since 0.1.1; 0.1.0 used 2025 SP1.2): collect results from users before a binary release (§10).
 - `vba_run` robustness: on 2026-10-24 the macro engine reported a suspended macro in a fresh session, and SolidWorks
   then crashed on exit (fault module `vbe7`). Find the cause; at least detect the state and recommend a restart.
 - Signed builds (Smart App Control) and large-assembly defaults (lightweight, SpeedPak via

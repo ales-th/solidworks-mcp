@@ -4,7 +4,7 @@
 # solidworks-mcp
 
 An MCP server that lets AI agents (Claude Code, Claude Desktop and other MCP clients) drive a running SOLIDWORKS.
-With its 161 tools, agents can sketch and model parts (extrudes, revolves, sweeps, lofts, holes, patterns, shells,
+With its 162 tools, agents can sketch and model parts (extrudes, revolves, sweeps, lofts, holes, patterns, shells,
 surfaces, sheet metal, weldment frames), edit imported bodies directly (delete, offset and move faces), build assemblies with mates (also limit, symmetric, width, hinge, gear and rack mates) and component patterns, make drawings with views, dimensions, GD&T, balloons and tables, import and export
 (STEP, IGES, STL, Parasolid, PDF, DXF …), run static stress studies, and inspect, measure and screenshot the result. It
 is written in C# against SolidWorks' official COM API.
@@ -12,7 +12,7 @@ is written in C# against SolidWorks' official COM API.
 > **Unofficial.** This project is not affiliated with, endorsed by or supported by Dassault Systèmes. SOLIDWORKS is a
 > trademark of Dassault Systèmes SolidWorks Corporation.
 
-> **Status: 0.1.1.** Every tool passes the offline contract tests and the live tests against a real
+> **Status: 0.1.2.** Every tool passes the offline contract tests and the live tests against a real
 > SOLIDWORKS 2025 ([live status](#live-test-status), [known issues](#known-issues)). Other SOLIDWORKS versions are
 > untested; please report what you find.
 
@@ -51,7 +51,7 @@ about 115 of 187 tools were broken or silently wrong.
 ## Quickstart (build from source)
 Requirements:
 - Windows 10/11 x64;
-- SOLIDWORKS (tested: **2025 SP1.2**; other versions are untested, so please report results);
+- SOLIDWORKS (tested: **2025 SP5** since 0.1.1; 0.1.0 was tested on 2025 SP1.2; other versions are untested, so please report results);
 - the [.NET 11 SDK](https://dotnet.microsoft.com/download);
 - git.
 
@@ -96,7 +96,7 @@ Integrity event 3077). When the exe is blocked, `tools\install.ps1` registers th
 again: it publishes a new binary, which gets a new verdict. Signed releases will avoid this.
 
 ## Tools
-161 tools in 15 toolsets. The full, current list with parameters is in [`docs/tools.md`](docs/tools.md), generated from
+162 tools in 15 toolsets. The full, current list with parameters is in [`docs/tools.md`](docs/tools.md), generated from
 the server.
 
 | Toolset | Tools |
@@ -114,11 +114,11 @@ the server.
 | drawing (16) | sheets (setup, more sheets), standard/projected/section/detail/auxiliary/flat-pattern views, broken views and broken-out sections, model dimensions, dimensions, hole callouts, notes, BOM, center marks, datums, surface finish, tolerance frames, weld symbols, balloons, hole, cut-list and revision tables, info |
 | export (2) | `model_export`: STEP (AP203/214/242), IGES, Parasolid, STL, 3MF, images, eDrawings; PDF/DWG/DXF from drawings. `model_export_all`: a release package (a STEP per model, a PDF per drawing, a flat DXF per sheet-metal part, the BOM) |
 | properties (15) | materials (also custom ones), custom properties, equations, configurations (also design-table style tables and display states), appearance |
-| simulation (5) | `sim_static` (parts and assemblies; local contacts; mesh convergence; nonlinear; Word reports; fixed, roller, symmetry and hinge fixtures; pressure, force and gravity loads; mesh, von Mises, displacement, safety factor, reactions), `sim_run` (natural frequencies, buckling load factors, steady-state thermal), `sim_plot` (result plots as images), `sim_list`, `sim_delete` |
+| simulation (6) | `sim_static` (parts and assemblies; local contacts; mesh convergence; nonlinear; Word reports; fixed, roller, symmetry and hinge fixtures; pressure, force and gravity loads; mesh, von Mises, displacement, safety factor, reactions), `sim_run` (natural frequencies, buckling load factors, steady-state thermal), `sim_plot` (result plots as images), `sim_list`, `sim_study` (one saved study's setup: mesh state/counts/size, beam bodies, materials, fixtures, loads, contacts, static options, results flag), `sim_delete` |
 | automation (1) | `vba_run` (off by default) |
 
 ### Live test status
-Every area has live tests that drive a real SOLIDWORKS (2025 SP1.2) and check the result against an exact answer
+Every area has live tests that drive a real SOLIDWORKS (2025 SP5 since 0.1.1; earlier releases ran on 2025 SP1.2) and check the result against an exact answer
 (volumes, positions, angles, file headers, restored system options). All 425 pass:
 
 | Area | Live tests |

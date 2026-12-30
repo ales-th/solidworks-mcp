@@ -1,6 +1,6 @@
 # SOLIDWORKS API notes (verified live)
 
-These notes come from live testing on **SOLIDWORKS Premium 2025 SP1.2 (revision 33.1.2)**, Windows 11. Each item is
+These notes come from live testing on **SOLIDWORKS Premium 2025 SP5 (revision 33.5.0, Simulation 33.5.0.53)** since 0.1.1 and 2025 SP1.2 (revision 33.1.2) before it, on Windows 11. Each item is
 marked:
 - **VERIFIED**: the effect was confirmed by geometry, such as a volume, bounding box, face count, file header or screenshot.
 - **UNRESOLVED**: still failing after the attempts listed.
@@ -18,7 +18,7 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 ## 1. Connection, documents, units
 - **Attach.** `GetActiveObject` via P/Invoke (oleaut32) plus `CLSIDFromProgID("SldWorks.Application")`, then cast to
   `ISldWorks`. VERIFIED from .NET 10 with embedded interop types (NoPIA).
-- **Revision.** `ISldWorks.RevisionNumber()` returns `"33.1.2"`; that is SOLIDWORKS 2025 SP1.2.
+- **Revision.** `ISldWorks.RevisionNumber()` returns `"33.5.0"` for SOLIDWORKS 2025 SP5 (`"33.1.2"` was 2025 SP1.2).
 - **Default templates.** `ISldWorks.GetUserPreferenceStringValue(swDefaultTemplatePart = 8)` (assembly 9, drawing 10). On
   the test machine `Part.PRTDOT` was **CGS**. MBD templates (`templates\MBD\part 0051mm to 0250mm.prtdot`) are MMGS.
 - **Units.**
@@ -875,7 +875,7 @@ The plan that uses them is DESIGN §7.2.
 - **Where.** The help is `<SOLIDWORKS>\api\*.chm` (core, Simulation `cworksapi`, Costing, Motion, Utilities, DimXpert,
   FeatureWorks, Design Checker, Inspection, Toolbox, Routing, Visualize, 3D printing, Document Manager, PDM, eDrawings,
   Sustainability); the interop assemblies are in `api\redist`.
-- **On the test machine** (Premium 2025 SP1.2): CAM, Flow Simulation, Plastics, Inspection, Visualize, Electrical,
+- **On the test machine** (Premium 2025 SP5 since 0.1.1; the product survey was made on Premium 2025 SP1.2): CAM, Flow Simulation, Plastics, Inspection, Visualize, Electrical,
   Composer, PDM, Manage and eDrawings are installed as products. The SOLIDWORKS folder also holds Toolbox, Utilities
   (`sldutils`), DFMXpress, DriveWorksXpress, FloXpress, ScanTo3D, FeatureWorks (`fworks`), Design Checker (`dsgnchk`),
   the Animator and the ray-trace renderer (`sldraytracerenderu.dll`).
@@ -985,3 +985,70 @@ The plan that uses them is DESIGN §7.2.
   `GetCMPosition` returns a `MathVector` (zeros for Basic Motion, the final position for Motion Analysis), and
   `ICosmosMotionStudyResults.GetValues` (entities selected before `Calculate`, typed `IEntity[]`) gave a constant centre
   of mass and a zero motor torque under gravity.
+## 19. Reading a saved Simulation study (sim_study, VERIFIED 2026-12-30)
+Checked live on an existing weldment frame part (`SIM001_Frame_12_V1.SLDPRT`, study `Torsional Stiffness 01`: static
+study with 2 forces, 1 fixed fixture, 95 beam bodies and 1 solid body) and on studies created by `sim_static`/`sim_run`.
+- **Study handle.** `GetAddInObject("SldWorks.Simulation")` -> `.CosmosWorks.ActiveDoc.StudyManager.GetStudy(i)` (the
+  active document must be the model). `ICWStudy`: `Name`, `AnalysisType` (`swsAnalysisStudyType_e`), `ConfigurationName`,
+  `MeshType` (`swsMeshType_e`: the frame study is 3 `mixed`), `Mesh`, `BeamManager`, `SolidManager`,
+  `LoadsAndRestraintsManager`, `ContactManager`, `StaticStudyOptions` (static studies; `StudyResultOptions` read null),
+  `Results` (null when the study holds no results). Same `OnActive` wrapper as `sim_list`.
+- **Mesh.** `ICWMesh.MeshState` reads 0 (`swsMeshStateNoMesh`) on the frame study even though `NodeCount` 12769 and
+  `ElementCount` 6687 are still returned (from the embedded mesh database), `Quality` 1 (high), `ElementSize` 0.00587461
+  (metres; `Unit` 0 = mm), `MeshControlCount` 0. A kept `sim_static` study reads state 1 (current) with counts equal to
+  the `sim_static` result. `ICWBeamManager.BeamCount` is 95 on the frame (the weldment members Simulation treats as
+  beams; the IAP sheet body is the one solid), 0 on a plain part.
+- **Materials.** `ICWSolidManager`: `ComponentCount`, `GetComponentAt(c, out err)` (`CWSolidComponent.ComponentName`,
+  `SolidBodyCount`, `GetSolidBodyAt(b, out err)`) -> `CWSolidBody.GetSolidBodyMaterial()` (`CWMaterial.MaterialName`,
+  `Source` = `swsMaterialSource_e`, 3 = library files). `GetPropertyByName2(swsUnitSystemSI, "EX" | "NUXY" | "DENS" |
+  "SIGYLD", out _)` gives SI values (N/m², -, kg/m³, N/m²): AISI 1020 read E 199999995904, nu 0.29, rho 7900, yield
+  351571008; the frame's 96 bodies all read `1.7218 (25CrMo4)`, E 210000003072, nu 0.28, rho 7800, yield 450000000.
+- **Loads and fixtures.** `ICWLoadsAndRestraintsManager.Count` then `GetLoadsAndRestraints(i, out err)` returns a
+  `CWLoadsAndRestraints` whose RCW casts to `CWRestraint`, `CWForce`, `CWPressure`, `CWGravity`, `CWTemperature`,
+  `CWConvection`, `CWHeatPower`, `CWHeatFlux`, etc. `Type` is `swsLoadsAndRestraintsType_e` (1 pressure, 2 restraint,
+  3 force, ...). `Name` is the local UI name (`Síla-3`, `Fixná-2` on the Czech install).
+- **Suppression: `State` is 0 when active and 1 when suppressed.** Verified on a kept `sim_static` study:
+  `SuppressUnSuppress()` on an active item took `State` 0 -> 1, calling it again 1 -> 0 (and the toggle cleared
+  `Results`). The CHM agrees (0 = unsuppressed, 1 = suppressed); the interop enum `swsSuppressionState_e` has the
+  values swapped - do not trust its member names.
+- **Entities.** `EntityCount` + `GetEntityAt(e, out selType)` returns faces (selType 2 = `swSelFACES`, cast to `IFace2`,
+  `GetArea()` readable) for a `sim_static` study. A force created by `AddForce3` counts 2 entities: index 0 the face,
+  index 1 null (selType 0; the direction reference seems to be counted as well). On the frame's existing study the
+  forces report 1 entity and the fixed fixture 0, and `GetEntityAt` returns null (the study holds weldment beam bodies /
+  unresolvable references): read entity counts without failing and warn when none of them resolve.
+- **Reference geometry.** `GetReferenceGeometry(out selType)` returns the datum plane as `IFeature` (selType 4 =
+  `swSelDATUMPLANES`; `feat.Name` = "Front"); `feat.GetSpecificFeature2() as IRefPlane` -> `Transform.ArrayData` rows
+  `[x axis, y axis, normal]` (same order as `ForceReference`).
+- **Force components.** `CWForce.ForceType` 0 = force/moment components, 1 = normal, 2 = torque. `Unit` =
+  `swsForceUnit_e` (0 N / N·m). `GetForceComponentValues2(out bool use1, out bool use2, out bool use3, out double v1,
+  out double v2, out double v3)` and `GetMomentComponentValues2(...)` return the components **along the reference
+  plane's axes** (dir 1, dir 2, normal). Components whose flag is false carry junk (often 1): mask them with the flags
+  before using the values. Global vector = `v1 * X + v2 * Y + v3 * N`. A force created by `sim_static` as `[0,-100,0]`
+  on the Front plane read back `use=(false,true,false)`, values `(0,-100,0)`; the frame forces are ±1000 N along the
+  Front plane normal (Z). `NormalForceOrTorqueValue` holds the magnitude for types 1 and 2.
+- **Pressure.** `CWPressure.Unit` = `swsPressureUnit_e` (0 N/m²), `Value` 100000 for 0.1 MPa, `PressureType` 0 = normal,
+  `ReverseDirection2` bool; a `sim_static` pressure read back unchanged.
+- **Gravity.** `CWGravity.Unit` is `swsUnitSystem_e` (0 SI as `sim_static` sets it) and
+  `GetGravitationalAcclerationValues(out a1, out a2, out a3)` gives the components along the reference plane's axes
+  (dir 1, dir 2, normal), m/s².
+- **Thermal loads.** `CWTemperature.Unit` (`swsTemperatureUnit_e`: 0 K, 1 °F, 2 °C) and `TemperatureValue`;
+  `CWConvection`: `Unit`, `ConvectionCoefficient` (W/(m²·K) with Kelvin) and `BulkAmbientTemperature` (K);
+  `CWHeatPower.HPValue` (W, `Unit` 0) and `CWHeatFlux.HFValue` (W/m², `Unit` 0). All read back the values a
+  `sim_run thermal` study was given.
+- **Contacts.** `ICWContactManager.GetGlobalContact(out type, out option)`: for static studies `type` reads with
+  `swsContactType_e` codes in practice (0 bonded, 1 free, 2 no penetration) although the CHM points at
+  `swsContactSetTypeStaticNonLinear_e` (whose 0/1 mean the opposite): a new single-body `sim_static` study reads 1
+  (free); assemblies bond by default and read 0. `option` is `swsMeshCompatibility_e` (0 compatible, 1 incompatible).
+  `ContactSetCount` / `GetContactSetAt(i)`: `ContactName`, `ContactSetType` (0 = no penetration, 1 = bonded, 3 = free
+  for `CreateContactSet2` types), `State`, `SourceEntityCount`, `TargetEntityCount`, `IncludeFriction2`,
+  `FrictionValue`. `ContactComponentCount` / `GetContactComponentAt(i)`: `ContactName`, `ContactComponentType`
+  (`swsContactType_e`), `Option`, `GlobalContact2`, `IncludeFriction2`, `State`, `IncludeClearance2`. The frame study
+  has no local sets and 1 component `Globální interakce` (global interaction: type 0 bonded, option 1 incompatible
+  mesh, `GlobalContact2` true) - read-only inspection only; setting contacts remains as in section 14.
+- **Static options.** `ICWStaticStudyOptions`: `SolverType` (`swsSolverType_e`, 0 = automatic), `LargeDisplacement2`,
+  `UseSoftSpring2`, `UseInertialRelief2`, `UseInPlaneEffect2`, `IncludeGlobalFriction2`, `NoPenetration2`,
+  `ComputeFreeBodyForce2` (true by default), all bool getters.
+- **Notes.** `ICWStudy.ShowOrHideFixtures/Force`, `ICWRemoteLoad.ConnectionType/ForceUnit/MomentUnit/TranslationUnit/
+  RotationUnit` and `ICWContactComponent.BondingFormulation` are write-only. `ICWContactSet`/`ICWContactComponent`/
+  `ICWLoadsAndRestraints` objects can be read without activating the study; the managed RCWs work with the embedded
+  interop exactly like the creation calls (no `dynamic`).
