@@ -75,4 +75,34 @@ public sealed class WeldmentTools(SwSession session)
             SizeMm = sizeMm, Tangent = tangent, LengthMm = lengthMm, PitchMm = pitchMm,
             KeepOnFailure = keepOnFailure,
         }, cancellationToken), progress, "weldment_finish");
+
+    [McpServerTool(Name = "weldment_profile_list", Title = "List weldment profiles", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Lists weldment profile libraries: profile roots (SOLIDWORKS' Weldment Profiles file location, SWMCP_WELDMENT_PROFILES and " +
+                 "other installed SOLIDWORKS versions' Weldment Profile Folders registry values), standards, types and sizes. Without filters: " +
+                 "standards and types with size counts; with standard and/or type: every size. Standard/type match loosely (case, spaces, '-'/'_' ignored).")]
+    public async Task<string> WeldmentProfileList(
+        [Description("Only this standard (loose name match), e.g. \"iso\" or a custom standard; lists its types and every size.")] string? standard = null,
+        [Description("Only this profile type (loose name match), e.g. \"square tube\" or a custom type; lists every size.")] string? type = null,
+        CancellationToken cancellationToken = default) =>
+        ResultJson.Serialize(await _svc.ProfileListAsync(standard, type, cancellationToken));
+
+    [McpServerTool(Name = "weldment_profile_add", Title = "Create custom weldment profile", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Saves a closed 2D sketch of the current part as a custom weldment profile (.sldlfp) in a weldment profile folder: " +
+                 "standard folder / type file with one configuration named size. The part is copied first, so its freeze bar, configurations " +
+                 "and path stay untouched. Verified: the file reads back with that configuration. Refuses an existing type unless overwrite=true " +
+                 "(backup kept). Use the result's standard/type/size with weldment_member; list folders with weldment_profile_list.")]
+    public Task<string> WeldmentProfileAdd(
+        IProgress<ProgressNotificationValue> progress,
+        [Description("Profile type (file name without .sldlfp), e.g. \"my tube\".")] string type,
+        [Description("Profile size (the configuration name), e.g. \"50 x 30 x 2\".")] string size,
+        [Description("Standard folder (new or existing), e.g. \"custom\" (default).")] string? standard = null,
+        [Description("2D sketch name; default: the open sketch, else the last finished one.")] string? sketch = null,
+        [Description("Profile root folder from weldment_profile_list roots; default: the first root.")] string? root = null,
+        [Description("Replace an existing profile file of this type (its old file is backed up).")] bool overwrite = false,
+        [Description(DocDesc)] string? doc = null,
+        CancellationToken cancellationToken = default) =>
+        Output.Json(_svc.ProfileAddAsync(new WeldmentProfileAddRequest
+        {
+            Doc = doc, Sketch = sketch, Standard = standard, Type = type, Size = size, Root = root, Overwrite = overwrite,
+        }, cancellationToken), progress, "weldment_profile_add");
 }

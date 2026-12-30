@@ -119,7 +119,14 @@ thickness and number of bends.
 then `weldment_member {type:"square tube", size:"40 x 40 x 4"}` (ISO by default; a wrong type or size lists the real
 ones). One call per group of contiguous or parallel lines: e.g. a table's top rectangle (corners mitered), then its legs
 with `segments:["Line5",…], corner:"none"`. The result lists each member's body and length; `model_cut_list
-{update:true}` gives the cut list (each length with its quantity and end angles). Finish with `weldment_finish`:
+{update:true}` gives the cut list (each length with its quantity and end angles). Custom profile libraries (including
+folders from other SOLIDWORKS versions' registry settings, or `SWMCP_WELDMENT_PROFILES`) work the same way:
+`weldment_profile_list {standard:"Ram_trubky_25CrMo4", type:"Profil trubky"}` lists sizes (e.g. "(30x3)"),
+`weldment_member {standard:"Ram_trubky_25CrMo4", type:"Profil trubky", size:"30x3"}` uses it (names match loosely and
+sizes in parentheses match without them). For a new custom profile, draw the closed 2D cross-section in a part
+(`sketch_start`/`sketch_add`, `sketch_finish`), then `weldment_profile_add {type:"my tube", size:"50 x 30 x 2"}`
+(standard defaults to "custom"; optional `root` from `weldment_profile_list`; the part is left untouched), and use
+`weldment_member {standard:"custom", type:"my tube", size:"50x30x2"}`. Finish with `weldment_finish`:
 `{kind:"trim", bodies:[{name:"<post body>"}], boundary:[{name:"<beam body>"}], gapMm:0}` (a trimmed body is renamed after
 the trim; the result gives the new name), `{kind:"end_cap", faces:[{at:[…on the tube's end…]}], thicknessMm:5}` (direction
 `inward` or `internal` with `insetMm`), `{kind:"gusset", faces:[{at:…beam top…},{at:…post side…}], thicknessMm:5,

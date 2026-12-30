@@ -53,13 +53,16 @@ public sealed class PathPolicy
     /// <summary>
     /// Validates a path the server will write. Ensures the folder exists, refuses an existing file unless
     /// <paramref name="overwrite"/>, and — when overwriting a file not written by this server in this session — moves
-    /// the old file to the backup folder first (returned in <paramref name="backupPath"/>).
+    /// the old file to the backup folder first (returned in <paramref name="backupPath"/>). <paramref name="allowedRoot"/>
+    /// allows one extra root for this call (a SOLIDWORKS weldment profile folder the server may add profiles to).
     /// </summary>
-    public string ForWrite(string path, bool overwrite, out string? backupPath, string argName = "path")
+    public string ForWrite(string path, bool overwrite, out string? backupPath, string argName = "path", string? allowedRoot = null)
     {
         backupPath = null;
         string full = Normalize(path, argName);
-        if (!WriteRoots.Any(r => full.StartsWith(r, StringComparison.OrdinalIgnoreCase)))
+        string? extra = allowedRoot is null ? null : EnsureSlash(Path.GetFullPath(Normalize(allowedRoot, "root")));
+        if (!WriteRoots.Any(r => full.StartsWith(r, StringComparison.OrdinalIgnoreCase)) &&
+            !(extra is not null && full.StartsWith(extra, StringComparison.OrdinalIgnoreCase)))
             throw new SwException(ErrorCodes.InvalidArgument, $"Writing to '{full}' is not allowed.",
                 $"Allowed folders: {string.Join("; ", WriteRoots)}. Use a relative path (saved under {OutputDir}) or ask the user to add the folder to SWMCP_WRITE_ROOTS.");
         if (File.Exists(full))

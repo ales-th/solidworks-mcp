@@ -22,6 +22,28 @@ public class WeldmentSpecTests
     }
 
     [Fact]
+    public void Sizes_in_parentheses_like_custom_libraries_still_match()
+    {
+        string[] sizes = ["(10x0.8)", "(30x3)", "(30 x 2.5)"];
+        Assert.Equal("(30x3)", WeldmentSpec.MatchSize(sizes, "30x3"));
+        Assert.Equal("(30x3)", WeldmentSpec.MatchSize(sizes, "30 x 3"));
+        Assert.Equal("(10x0.8)", WeldmentSpec.MatchSize(sizes, "10×0.8"));
+        Assert.Equal("(30 x 2.5)", WeldmentSpec.MatchSize(sizes, "30x2.5"));
+        Assert.Null(WeldmentSpec.MatchSize(sizes, "30x2"));
+    }
+
+    [Fact]
+    public void Profile_names_reject_paths_and_invalid_file_names()
+    {
+        Assert.Equal("my tube", WeldmentSpec.CheckName("  my tube  ", "type"));
+        Assert.Equal("custom", WeldmentSpec.CheckName("custom", "standard"));
+        Assert.Equal("(30x3)", WeldmentSpec.CheckName("(30x3)", "size"));
+        foreach (var bad in new[] { "", " ", "a/b", @"a\b", "a:b", "a*b", "a?", "a@b", ".", "..", "CON" })
+            Assert.Equal(ErrorCodes.InvalidArgument, Assert.Throws<SwException>(() => WeldmentSpec.CheckName(bad, "type")).Code);
+        Assert.Equal(ErrorCodes.InvalidArgument, Assert.Throws<SwException>(() => WeldmentSpec.CheckName(new string('x', 81), "type")).Code);
+    }
+
+    [Fact]
     public void Names_match_without_case_spaces_or_separators()
     {
         string[] types = ["square tube", "rectangular tube", "angle iron"];

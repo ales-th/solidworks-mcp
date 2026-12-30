@@ -302,4 +302,124 @@ public class WeldmentLiveTests(LiveFixture fx) : LiveTest(fx)
         var seg = await Assert.ThrowsAsync<SwException>(() => Wm.MemberAsync(new WeldmentMemberRequest { Doc = doc, Type = "square tube", Size = "40 x 40 x 4", Segments = ["Line99"] }));
         Assert.Equal(ErrorCodes.EntityNotFound, seg.Code);
     }
+
+    [Fact]
+    public async Task A_custom_profile_saved_from_a_sketch_is_listed_and_used_by_a_member()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "swmcp_profiles_" + Guid.NewGuid().ToString("N"));
+        string sourceFile = Path.Combine(Path.GetTempPath(), "swmcp_profile_src_" + Guid.NewGuid().ToString("N") + ".sldprt");
+        Directory.CreateDirectory(root);
+        string? old = Environment.GetEnvironmentVariable("SWMCP_WELDMENT_PROFILES");
+        Environment.SetEnvironmentVariable("SWMCP_WELDMENT_PROFILES", root);
+        try
+        {
+            // The default template may carry a freeze bar: the server copies the part before saving its sketch.
+            string doc = await NewPartAsync("wm_custom_profile");
+            await Sk.StartAsync(doc, new EntityRef { Name = "front" }, false);
+            await Sk.AddAsync(doc, [
+                new SketchEntity { Kind = "circle", Center = [0, 0], DiameterMm = 60 },
+                new SketchEntity { Kind = "circle", Center = [0, 0], DiameterMm = 56 },
+            ]);
+            await Sk.FinishAsync(doc);
+            await new DocumentService(S).SaveAsync(doc, "as", sourceFile, false);
+
+            var q = new WeldmentProfileAddRequest { Doc = doc, Standard = "custom", Type = "custom tube", Size = "60 x 2", Root = root };
+            var add = await Wm.ProfileAddAsync(q);
+            Assert.Equal("custom / custom tube / 60 x 2", add.Profile);
+            Assert.Equal(root, add.Root);
+            Assert.Equal(["60 x 2"], add.Configurations);
+            Assert.True(File.Exists(add.Path));
+            Assert.Contains(add.Checks, c => c.Contains("reads back with configuration '60 x 2'", StringComparison.Ordinal));
+
+            var docs = await new DocumentService(S).ListAsync();
+            var info = Assert.Single(docs.Documents, d => d.Handle == doc);
+            Assert.False(info.Dirty);
+            Assert.Equal(Path.GetFullPath(sourceFile), Path.GetFullPath(info.Path!), ignoreCase: true);
+
+            var list = await Wm.ProfileListAsync("custom", "custom tube");
+            var std = Assert.Single(list.Standards, s => s.Root == root);
+            var type = Assert.Single(std.Types);
+            Assert.Equal("custom tube", type.Name);
+            Assert.Equal(["60 x 2"], type.Sizes);
+            Assert.Contains(list.Roots, r => r.Path == root && r.Source == "environment");
+
+            string frame = await NewPartAsync("wm_custom_frame");
+            await Sk.StartAsync(frame, new EntityRef { Name = "front" }, false);
+            await Sk.AddAsync(frame, [new SketchEntity { Kind = "line", From = [-100, 0], To = [100, 0] }]);
+            await Sk.FinishAsync(frame);
+            var m = await Wm.MemberAsync(new WeldmentMemberRequest { Doc = frame, Standard = "custom", Type = "custom tube", Size = "60x2", Corner = "none" });
+            Assert.Equal("custom / custom tube / 60 x 2", m.Profile);
+            var member = Assert.Single(m.Members);
+            Assert.Equal(200, member.LengthMm, 0.01); // round tube: extent from the body's extreme points
+            Assert.Equal(Math.PI * (30 * 30 - 28 * 28), Area(member), 0.05);
+
+            var dup = await Assert.ThrowsAsync<SwException>(() => Wm.ProfileAddAsync(q));
+            Assert.Equal(ErrorCodes.IoError, dup.Code);
+            Assert.Contains("overwrite=true", dup.Hint);
+            Assert.Contains("60 x 2", dup.Hint);
+            var over = await Wm.ProfileAddAsync(q with { Size = "60 x 3", Overwrite = true });
+            Assert.True(over.Replaced);
+            Assert.Equal(["60 x 3"], over.Configurations);
+            var again = await Wm.ProfileListAsync("custom", "custom tube");
+            Assert.Equal(["60 x 3"], Assert.Single(Assert.Single(again.Standards, s => s.Root == root).Types).Sizes);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SWMCP_WELDMENT_PROFILES", old);
+            try { Directory.Delete(root, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { File.Delete(sourceFile); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Profile_add_refuses_open_lines_3d_sketches_bad_names_and_unknown_roots()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "swmcp_profiles_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string? old = Environment.GetEnvironmentVariable("SWMCP_WELDMENT_PROFILES");
+        Environment.SetEnvironmentVariable("SWMCP_WELDMENT_PROFILES", root);
+        try
+        {
+            string line = await NewPartAsync("wm_profile_line");
+            await Sk.StartAsync(line, new EntityRef { Name = "front" }, false);
+            await Sk.AddAsync(line, [new SketchEntity { Kind = "line", From = [0, 0], To = [10, 0] }]);
+            await Sk.FinishAsync(line);
+            var open = await Assert.ThrowsAsync<SwException>(() => Wm.ProfileAddAsync(new WeldmentProfileAddRequest
+                { Doc = line, Type = "x", Size = "1", Root = root }));
+            Assert.Equal(ErrorCodes.InvalidArgument, open.Code);
+            Assert.Contains("no closed contour", open.Message);
+
+            string threeD = await NewPartAsync("wm_profile_3d");
+            await Sk.StartAsync(threeD, null, true);
+            await Sk.AddAsync(threeD, [new SketchEntity { Kind = "line", From = [0, 0, 0], To = [10, 0, 0] }]);
+            await Sk.FinishAsync(threeD);
+            var d3 = await Assert.ThrowsAsync<SwException>(() => Wm.ProfileAddAsync(new WeldmentProfileAddRequest
+                { Doc = threeD, Type = "x", Size = "1", Root = root }));
+            Assert.Equal(ErrorCodes.InvalidArgument, d3.Code);
+            Assert.Contains("2D sketch", d3.Message);
+
+            var badName = await Assert.ThrowsAsync<SwException>(() => Wm.ProfileAddAsync(new WeldmentProfileAddRequest
+                { Doc = line, Type = "a/b", Size = "1", Root = root }));
+            Assert.Equal(ErrorCodes.InvalidArgument, badName.Code);
+            Assert.Contains("'type'", badName.Message);
+            var badSize = await Assert.ThrowsAsync<SwException>(() => Wm.ProfileAddAsync(new WeldmentProfileAddRequest
+                { Doc = line, Type = "tube", Size = ".", Root = root }));
+            Assert.Equal(ErrorCodes.InvalidArgument, badSize.Code);
+            Assert.Contains("'size'", badSize.Message);
+            string closed = await NewPartAsync("wm_profile_closed");
+            await Sk.StartAsync(closed, new EntityRef { Name = "front" }, false);
+            await Sk.AddAsync(closed, [new SketchEntity { Kind = "rectangle", Center = [0, 0], WidthMm = 20, HeightMm = 10 }]);
+            await Sk.FinishAsync(closed);
+            var badRoot = await Assert.ThrowsAsync<SwException>(() => Wm.ProfileAddAsync(new WeldmentProfileAddRequest
+                { Doc = closed, Type = "tube", Size = "10 x 1", Root = Path.Combine(root, "elsewhere") }));
+            Assert.Equal(ErrorCodes.InvalidArgument, badRoot.Code);
+            Assert.Contains("not a weldment profile folder", badRoot.Message);
+            Assert.Empty(Directory.GetFileSystemEntries(root));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SWMCP_WELDMENT_PROFILES", old);
+            try { Directory.Delete(root, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
 }

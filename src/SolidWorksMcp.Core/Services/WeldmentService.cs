@@ -77,7 +77,8 @@ public sealed partial class WeldmentService(SwSession session)
     {
         var part = ctx.Part();
         var d = (IModelDoc2)part;
-        var (path, profile, size) = Profile(ctx, q.Standard ?? "iso", q.Type!, q.Size!);
+        var profile = ResolveProfile(ctx, q.Standard ?? "iso", q.Type!, q.Size!);
+        var (path, size) = (profile.Path, profile.ConfigName);
         var (sketchFeat, sketch) = PathSketch(ctx, d, q.Sketch);
         var s2m = sketch.Is3D() ? Xform.Identity : SketchService.SketchToModel(sketch);
         var all = sketch.Segments().Where(s => !s.ConstructionGeometry &&
@@ -127,7 +128,7 @@ public sealed partial class WeldmentService(SwSession session)
         }
         d.ClearSelection2(true);
 
-        string profileName = $"{profile.Standard} / {profile.Type} / {size}";
+        string profileName = $"{profile.Standard} / {profile.Type} / {profile.Size}";
         var o = BodyKit.Verify(ctx, d, before, MemberSpec, (main, after, checks) => MemberIntent(part, bodiesBefore, paths, checks),
             q.KeepOnFailure, api, attempts.Count > 0 ? string.Join("; ", attempts) : "The segments must form a path a profile can follow (no zero-length or overlapping lines).",
             guessedType: true);
@@ -145,35 +146,6 @@ public sealed partial class WeldmentService(SwSession session)
             Model = fr.Model,
             AlsoCreated = fr.AlsoCreated,
         };
-    }
-
-    // ------------------------------------------------------------------ profiles
-
-    private sealed record ProfileName(string Standard, string Type);
-
-    /// <summary>
-    /// The profile file and size: &lt;weldment profiles&gt;\&lt;standard&gt;\&lt;type&gt;.sldlfp and one of its configurations.
-    /// Unknown names list what there is.
-    /// </summary>
-    private static (string Path, ProfileName Profile, string Size) Profile(SwContext ctx, string standard, string type, string size)
-    {
-        var roots = (ctx.App.GetUserPreferenceStringValue((int)swUserPreferenceStringValue_e.swFileLocationsWeldmentProfiles) ?? "")
-            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(Directory.Exists).ToList();
-        if (roots.Count == 0)
-            throw new SwException(ErrorCodes.IoError, "No weldment profile folder is set (Tools > Options > File Locations > Weldment Profiles).");
-        var standards = roots.SelectMany(Directory.GetDirectories).ToList();
-        var stdDir = standards.FirstOrDefault(s => WeldmentSpec.Norm(Path.GetFileName(s)) == WeldmentSpec.Norm(standard))
-                     ?? throw SwException.InvalidArgument($"No weldment standard '{standard}'.",
-                         $"Standards: {WeldmentSpec.Few(standards.Select(Path.GetFileName).OfType<string>().Distinct())}.");
-        var files = Directory.GetFiles(stdDir, "*.sldlfp").ToList();
-        var file = files.FirstOrDefault(f => WeldmentSpec.Norm(Path.GetFileNameWithoutExtension(f)) == WeldmentSpec.Norm(type))
-                   ?? throw SwException.InvalidArgument($"No profile '{type}' in the {Path.GetFileName(stdDir)} standard.",
-                       $"Profiles: {WeldmentSpec.Few(files.Select(Path.GetFileNameWithoutExtension).OfType<string>())}.");
-        var sizes = ComArgs.Strings((object?)ctx.App.GetConfigurationNames(file)).ToList();
-        string got = WeldmentSpec.MatchSize(sizes, size)
-                     ?? throw SwException.InvalidArgument($"'{Path.GetFileNameWithoutExtension(file)}' has no size '{size}'.",
-                         $"Sizes: {WeldmentSpec.Few(sizes, 20)}.");
-        return (file, new ProfileName(Path.GetFileName(stdDir), Path.GetFileNameWithoutExtension(file)), got);
     }
 
     // ------------------------------------------------------------------ sketch and segments
@@ -264,9 +236,22 @@ public sealed partial class WeldmentService(SwSession session)
         double lo = double.MaxValue, hi = double.MinValue;
         foreach (var v in best.Body.Vertices())
         {
-            double t = (Vec3.From(v.Point()) - ends.A).Dot(u);
+            double t = Vec3.From(v.Point()).Dot(u);
             lo = Math.Min(lo, t);
             hi = Math.Max(hi, t);
+        }
+        if (hi <= lo)
+        {
+            // A round tube has no vertices to project (its ends are circles); the body's extreme points along the line give its extent.
+            try
+            {
+                if (best.Body.GetExtremePoint(u.X, u.Y, u.Z, out double x1, out double y1, out double z1))
+                {
+                    hi = new Vec3(x1, y1, z1).Dot(u);
+                    if (best.Body.GetExtremePoint(-u.X, -u.Y, -u.Z, out double x2, out double y2, out double z2)) lo = new Vec3(x2, y2, z2).Dot(u);
+                }
+            }
+            catch (COMException e) when (!ComArgs.IsDisconnect(e)) { /* leave 0 length */ }
         }
         return (best, hi > lo ? hi - lo : 0, AsmMath.PointToLine(ends.A, u, best.Com));
     }

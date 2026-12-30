@@ -390,12 +390,12 @@ corners, conversions, forming tools and bend tables.
 | T7.15 | Cross breaks and vents | `InsertCrossBreak`, vents | Read back; vent open area measured | 8 | P3 | ⬜ |
 
 ## T8 · Weldments and structure systems
-Members, trims, end caps, gussets, beads and cut lists work. Open: profile libraries, member options, structure systems
-and weldment drawings.
+Members, trims, end caps, gussets, beads, cut lists and custom profile libraries work. Open: member options,
+structure systems and weldment drawings.
 
 | ID | Item | Approach (API) | Done when | h | P | State |
 |---|---|---|---|---|---|---|
-| T8.1 | Profile libraries and custom profiles | Every installed standard and size listed; save a sketch as a custom profile in the weldment profile folder | A member's section area equals the profile's | 12 | P1 | 🟡 |
+| T8.1 | Profile libraries and custom profiles | Every installed standard and size listed; save a sketch as a custom profile in the weldment profile folder | A member's section area equals the profile's | 12 | P1 | ✅ |
 | T8.2 | Member options | Profile rotation, mirroring, pierce point, merged arcs, per-corner treatments, gaps | Each option measured on the member's end faces | 12 | P1 | 🟡 |
 | T8.3 | Structure systems | `swFmStrctSys*` (2022 and later): primary and secondary members from points and planes, corner management groups | Members where the system puts them; corner trims measured | 24 | P2 | ⬜ |
 | T8.4 | Sub-weldments and cut-list editing | Sub-weldment folders, custom cut-list properties per item | Properties read back per item | 8 | P1 | ⬜ |

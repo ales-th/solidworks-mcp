@@ -13,7 +13,7 @@ public sealed class OpenTools(SwSession session)
     private readonly OpenService _svc = new(session);
 
     [McpServerTool(Name = "doc_open", Title = "Open or import a file", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
-    [Description("Open a file: .sldprt/.sldasm/.slddrw opens silently without a rebuild prompt; STEP/IGES/Parasolid/SAT/STL is imported as a " +
+    [Description("Open a file: .sldprt/.sldasm/.slddrw (and a .sldlfp library/profile part) opens silently without a rebuild prompt; STEP/IGES/Parasolid/SAT/STL is imported as a " +
                  "new part (or assembly) with MMGS units and its bodies verified. The document becomes the target and this server may edit it. A file that " +
                  "is already open is not reopened: it becomes the target with alreadyOpen=true and keeps its access (the user's documents stay " +
                  "read-only). Reports load warnings (missing references, read-only, newer version) and, for imports, bodies and volume.")]

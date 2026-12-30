@@ -47,6 +47,22 @@ public sealed class PathPolicyTests : IDisposable
     }
 
     [Fact]
+    public void One_call_can_allow_a_trusted_root_for_profile_writes()
+    {
+        string extra = Path.Combine(Path.GetTempPath(), "swmcp-pathpolicy-extra-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string file = Path.Combine(extra, "custom", "my tube.sldlfp");
+            Assert.Equal(ErrorCodes.InvalidArgument, Assert.Throws<SwException>(() => _p.ForWrite(file, false, out _)).Code);
+            Assert.Equal(file, _p.ForWrite(file, false, out _, "profile", allowedRoot: extra));
+            // Still refused outside both the normal roots and the extra one, and the extra root is not kept for later calls.
+            Assert.Equal(ErrorCodes.InvalidArgument, Assert.Throws<SwException>(() => _p.ForWrite(Path.Combine(extra, "..", "other.step"), false, out _)).Code);
+            Assert.Equal(ErrorCodes.InvalidArgument, Assert.Throws<SwException>(() => _p.ForWrite(file, true, out _)).Code);
+        }
+        finally { Directory.Delete(extra, recursive: true); }
+    }
+
+    [Fact]
     public void Overwrite_needs_consent_and_backs_up_foreign_files()
     {
         string file = Path.Combine(_root, "user.step");

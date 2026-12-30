@@ -56,8 +56,16 @@ internal static class WeldmentSpec
     public static string? Norm(string? s) =>
         string.IsNullOrWhiteSpace(s) ? null : Regex.Replace(s.Trim().ToLowerInvariant().Replace('_', ' ').Replace('-', ' '), @"\s+", " ");
 
-    /// <summary>A size as SOLIDWORKS spells it, compared loosely: "40x40x4", "40 X 40 X 4" and "40 x 40 x 4" are the same.</summary>
-    public static string SizeKey(string s) => Regex.Replace(s.ToLowerInvariant().Replace('×', 'x'), @"\s+", "");
+    /// <summary>
+    /// A size as SOLIDWORKS spells it, compared loosely: "40x40x4", "40 X 40 X 4" and "40 x 40 x 4" are the same.
+    /// Outer parentheses are ignored too: some custom libraries name configurations "(30x3)".
+    /// </summary>
+    public static string SizeKey(string s)
+    {
+        string k = Regex.Replace(s.Trim().ToLowerInvariant().Replace('×', 'x'), @"\s+", "");
+        while (k.Length >= 2 && k[0] == '(' && k[^1] == ')') k = k[1..^1];
+        return k;
+    }
 
     /// <summary>The configuration of <paramref name="sizes"/> that is <paramref name="want"/>, or null.</summary>
     public static string? MatchSize(IReadOnlyList<string> sizes, string want)
@@ -246,5 +254,20 @@ internal static class WeldmentSpec
     {
         var list = names.ToList();
         return string.Join(", ", list.Take(max)) + (list.Count > max ? $", … ({list.Count} in all)" : "");
+    }
+
+    /// <summary>A plain profile standard, type or size name (a folder, file stem or configuration name).</summary>
+    public static string CheckName(string? raw, string argName, int maxLength = 80)
+    {
+        string s = (raw ?? "").Trim();
+        if (s.Length == 0) throw SwException.InvalidArgument($"'{argName}' is required.");
+        if (s.Length > maxLength) throw SwException.InvalidArgument($"'{argName}' is too long (at most {maxLength} characters).");
+        string invalid = new(Path.GetInvalidFileNameChars());
+        if (s is "." or ".." || s.EndsWith('.') || s.Any(char.IsControl) || s.Any(c => invalid.Contains(c) || c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' or '@'))
+            throw new SwException(ErrorCodes.InvalidArgument, $"'{argName}' can't be used as a name: '{s}'.",
+                "Use a plain name without path separators or the characters \\ / : * ? \" < > | @.");
+        if (Regex.IsMatch(s, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?$", RegexOptions.IgnoreCase))
+            throw new SwException(ErrorCodes.InvalidArgument, $"'{argName}' can't be a reserved device name: '{s}'.", "Choose another name.");
+        return s;
     }
 }

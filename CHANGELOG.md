@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.3 (2026-12-30)
+- Weldments: custom profile libraries and custom profiles (roadmap T8.1).
+  - `weldment_member` finds profile folders from SOLIDWORKS' current Weldment Profiles file location, the
+    `SWMCP_WELDMENT_PROFILES` environment variable, and every installed SOLIDWORKS version's
+    `HKCU\Software\SolidWorks\SOLIDWORKS <year>\ExtReferences` `Weldment Profile Folders` value (so a custom library
+    left in older settings, e.g. 2024, is found from 2025). It reads configured profiles
+    (`<standard>\<type>.sldlfp`, sizes as configurations) and per-size folder layouts (`<standard>\<type>\<size>.sldlfp`).
+  - Sizes in parentheses such as `(30x3)` match `30x3` / `30 x 3`; the real configuration name is passed back.
+  - Single-configuration custom profiles are inserted with an empty configuration name (SOLIDWORKS returns no feature
+    when given a configuration name for them); multi-configuration profiles use the matched configuration.
+  - New read-only `weldment_profile_list`: profile roots with their source and SOLIDWORKS version, standards, types and
+    sizes (summary with type size counts; every size when `standard` and/or `type` is given).
+  - New `weldment_profile_add`: saves a closed 2D sketch of the current part as a custom profile
+    (`<root>\<standard>\<type>.sldlfp` with one configuration named `size`) in a profile folder. It works on a temporary
+    copy of the part, so the source part's path, configurations and freeze bar stay untouched (a frozen feature lock
+    otherwise makes SOLIDWORKS return `swGenericSaveError`); an existing type is refused unless `overwrite=true`
+    (backup kept), and the file/configuration is read back. Names, 3D sketches, open sketches and unknown roots are
+    refused with hints.
+  - Fixed `weldment_member` reporting 0 mm lengths for round-tube members (their bodies have no vertices to project;
+    the body's extreme points along the path now give the extent).
+  - `doc_open` opens `.sldlfp` library/profile parts as parts.
+- Docs: API notes for profile discovery, layouts, saving and single-configuration behaviour; tool reference regenerated
+  (164 tools); README and skill updated. Live tests: 427 (weldments 12, including custom profile creation/discovery).
+
 ## 0.1.2 (2026-12-30)
 - New read-only tool `sim_study` in the simulation toolset: reads one saved Simulation study's setup without changing
   anything or loading the add-in - type, configuration, mesh state/counts/quality/element size/mesh controls, beam

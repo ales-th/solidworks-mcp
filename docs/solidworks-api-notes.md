@@ -306,6 +306,28 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   per segment. A 400 × 300 rectangle in ISO square tube 40 x 40 x 4 gave 534.8 mm² of section per mm on every member,
   mitered members 20 mm (half the profile) longer than their segment at each end. A group holds contiguous (or parallel)
   segments: a table frame from one 3D sketch is two calls, the top rectangle (miter) and the legs (no corner treatment).
+- **Weldment profile libraries** (VERIFIED 2026-12-30 on 2025 SP5). `swFileLocationsWeldmentProfiles` 29 only returns the
+  current version's file location, which may point only at `ProgramData\SOLIDWORKS\SOLIDWORKS 2025\Weldment Profiles`
+  even when a custom library was configured in an older version. Every release stores its folder list in
+  `HKCU\Software\SolidWorks\SOLIDWORKS <year>\ExtReferences`, value `Weldment Profile Folders` (`;`-separated). Reading
+  those values for all years finds the older custom libraries. Layouts: `<root>\<standard>\<type>.sldlfp` with each size
+  a configuration (`GetConfigurationNames(path)`; custom libraries sometimes name configurations with parentheses, e.g.
+  `(30x3)`), and per-size `<root>\<standard>\<type>\<size>.sldlfp`. **A profile with a single configuration must be
+  inserted with `ConfigurationName = ""`** (the active configuration is used); with a non-empty name
+  `InsertStructuralWeldment5` silently returns null, while after adding a second configuration the name works. Files
+  with several configurations need the matched configuration name.
+- **Saving a sketch as a `.sldlfp`** (VERIFIED 2026-12-30). `Extension.SaveAs3(path, swSaveAsCurrentVersion,
+  swSaveAsOptions_Silent, null, null, ref errors, ref warnings)` writes a library feature part (`LibFeat1` with the
+  selected sketch as `ProfileFeature`); **only selected features are saved**, so select the closed 2D sketch first
+  (`SelectByID2(name, "SKETCH", 0, 0, 0, false, 0, null, 0)`, selection type 9). A document with a freeze bar
+  (`FeatureManager.GetFreezeLocation() != null`, e.g. a `LockFeature` such as the template's `Zmrazení***`) fails with
+  `swGenericSaveError` (1); `FeatureManager.EditFreeze2(swMoveFreezeBarToTop, "", true, true)` unfreezes it, but moving
+  the freeze bar marks the document modified (and restore is unreliable), so do this on a temporary copy made with
+  `SaveAs3(temp.sldprt, ..., Silent | Copy)`, opened with `OpenDoc6`, and close the copy afterwards. Configurations on
+  the copy: `AddConfiguration3(size, "", "", 0)` creates and activates one, `DeleteConfiguration2` removes the others;
+  the single remaining configuration is the size. A profile sketch need not be fully constrained (an under-constrained
+  two-circle tube sketch inserted with the exact section area); it must be 2D and have a closed contour. For round
+  tubes `IBody2.GetExtremePoint(±u)` gives the member's length along the path (the swept body has no vertices).
 - **Cut list** (VERIFIED 2026-10-31). The items are the tree's `CutListFolder` features, each `GetSpecificFeature2()` an
   `IBodyFolder` (`GetBodyCount`, `GetBodies`, `GetCutListType()`: `swCutListType_e` 1 solid, 2 sheet metal,
   3 weldment); their parent `SolidBodyFolder` has `GetAutomaticUpdate()` and `UpdateCutList()`. The properties come from
