@@ -47,18 +47,12 @@ internal static partial class SwExt
         return ComArgs.Doubles(summary);
     }
 
-    /// <summary>The by-value array flavours the Simulation API may take for a list of entities.</summary>
-    public enum SimArrayFlavor { Variant, Dispatch }
-
     /// <summary>
-    /// The entity array for loads, fixtures and result selections: a VARIANT array of VT_DISPATCH elements (what VBA's
-    /// <c>(Array(face))</c> passes, VERIFIED for AddRestraint/AddPressure from VBA), or a VT_DISPATCH SAFEARRAY.
+    /// The entity array for loads, fixtures, contacts and result selections: a VARIANT array of VT_DISPATCH elements
+    /// (what VBA's <c>(Array(face))</c> passes, VERIFIED for AddRestraint/AddPressure from VBA). Do not pass a VT_DISPATCH
+    /// SAFEARRAY instead: cosworks 33.5 crashes SOLIDWORKS with an access violation in AddRestraint/AddForce3 when given
+    /// one, even for a valid face of a plain solid body.
     /// </summary>
-    public static object SimEntityArray(IReadOnlyList<object> entities, SimArrayFlavor flavor) => flavor == SimArrayFlavor.Variant
-        ? ComArgs.VariantArray(entities.Select(e => (object)new DispatchWrapper(e)).ToArray())
-        : ComArgs.DispatchArray(entities);
-
-    /// <summary>Both flavours, <paramref name="preferred"/> first (the one that worked last).</summary>
-    public static IEnumerable<SimArrayFlavor> SimFlavors(SimArrayFlavor preferred) =>
-        preferred == SimArrayFlavor.Variant ? [SimArrayFlavor.Variant, SimArrayFlavor.Dispatch] : [SimArrayFlavor.Dispatch, SimArrayFlavor.Variant];
+    public static object SimEntityArray(IReadOnlyList<object> entities) =>
+        ComArgs.VariantArray(entities.Select(e => (object)new DispatchWrapper(e)).ToArray());
 }

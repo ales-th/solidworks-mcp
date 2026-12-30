@@ -760,6 +760,21 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 - **Fixture.** `study.LoadsAndRestraintsManager.AddRestraint(0 /*fixed*/, faces, null, out err)`. **The faces array must be
   passed by value as a variant array.** The VBA form was `(Array(face))`; an array variable passed by reference gave
   NoEntities (10) and InvalidArray (6). From C#, pass `new object[] { new DispatchWrapper(face) }` and verify.
+  **Do not fall back to a `VT_DISPATCH` SAFEARRAY** (`DispatchWrapper[]`): on cosworks 33.5.0.53 `AddRestraint` and
+  `AddForce3` crash SOLIDWORKS with an access violation (`0xC0000005`, cosworks `+0x156d2ea`, or an unhandled C++
+  exception `0xe06d7363` in KERNELBASE) even for a valid face of a plain box. The VARIANT array is the only flavour to use.
+- **Weldments** (VERIFIED 2026-12-30). A new study on a weldment part puts its structural-member bodies in as **beam
+  bodies** even with `swsMeshTypeSolid`; `AddRestraint`/`AddForce3` on a face of a beam body fail (`err` 16 / 11) and a
+  failed retry with the dispatch array crashes cosworks. Treat every beam body as a solid body before applying anything:
+  `study.BeamManager.BeamCount`, `GetBeamBodyAt(0, out err)`, `CWBeamBody.ConvertToSolidBody()` until `BeamCount == 0`.
+  For converted weldment solids the global contact stays free (`GetGlobalContact` 1) and `SetGlobalContact` does not connect
+  them; create local bonded `CreateContactSet2` sets for touching planar face pairs on different bodies (bonded type 1 for
+  static/nonlinear and thermal, 0 for frequency/buckling). A 300 x 200 mm 30 x 30 x 2.6 square-tube frame then bends
+  0.557 mm under 500 N with reactions balancing the load (one combined body gives 0.556 mm).
+- **Material changes invalidate face references** (VERIFIED 2026-12-30). `IPartDoc.SetMaterialPropertyName2` (and the mass
+  properties read after it) rebuilds the body objects: faces resolved before it raise `RPC_E_DISCONNECTED` afterwards, and
+  passing one to `AddRestraint` crashes SOLIDWORKS. Resolve face references again after assigning the material (the server
+  does before applying fixtures/loads).
 - **Pressure.** `AddPressure(0 /*normal*/, faces, null, out err)`, then `PressureBeginEdit()`, `Unit = 0` (SI Pa),
   `Value = 1e5`, `PressureEndEdit()`.
 - **Mesh.** `study.Mesh.Quality = 1`, `GetDefaultElementSizeAndTolerance(0, out es, out tol)` (**doubles**), then
@@ -770,6 +785,10 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 - **Oracle.** A 100 × 10 × 10 AISI 1020 cantilever fixed at x = 0 with 0.1 MPa on top gives σvM max 32.04 MPa (beam theory
   30) and δmax 0.07530 mm (theory 0.075).
 - **Cleanup.** `ISldWorks.UnloadAddIn(path)`. Closing a document that has studies prompts "save Simulation data?".
+  **Release the Simulation COM objects first:** on 33.5, `UnloadAddIn` while a `CwAddincallback`, `CosmosWorks`, `CWStudyManager` or
+  `CWStudy` reference is still alive crashes SOLIDWORKS ~5 s later in `combase.dll` (`0xC0000005`). Final-release them
+  (`Marshal.FinalReleaseComObject`), collect pending finalizers, then unload; after that the process stays up and the
+  add-in state reads unloaded.
 - **Frequency** (VERIFIED 2026-10-31). `CreateNewStudy3(name, 1, 0, …)`, fixtures as for static, mesh, then
   `study.FrequencyStudyOptions.Options = 0` (number of frequencies) and `.NoOfFrequencies = n` before `RunAnalysis`.
   `ICWResults.GetResonantFrequencies(out err)` returns groups of four: mode number, rad/s, Hz, period. A 10 x 10 x 200
@@ -808,7 +827,9 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   one-piece 100 mm bar 0.200669: touching parts are bonded by default (`GetGlobalContact` reads 0).
 - **Global contact: UNRESOLVED.** `ICWContactManager.SetGlobalContact(1 free | 2 no penetration, 0)` reads back, but the
   two halves still gave 0.200681 mm (a free half would leave the load unsupported). Component contact
-  (`CreateContactComponent`) and contact sets (`CreateContactSet2`) are untried.
+  (`CreateContactComponent`) and contact sets (`CreateContactSet2`) are untried. On converted weldment bodies global contact
+  stays free and neither `SetGlobalContact` nor `CreateContactComponent` changes the (disconnected) result; local bonded
+  contact sets between the touching planar faces do bond them.
 - **Beyond these** (connectors, local contacts): the API survey in §17.
 
 ## 15. VBA engine facts (for `vba_run`)

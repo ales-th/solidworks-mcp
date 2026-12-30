@@ -6,6 +6,9 @@ Verified 2026-10-22 on the development machine: .NET SDK 10.0.402, `ModelContext
 client. Both protocol styles were exercised: `initialize` (revision 2025-06-18) and `server/discover` with per-request
 `_meta` (revision 2026-07-28).
 
+Updated 2026-12-30 for version 0.1.1: the project now targets .NET 11 (`net11.0-windows`, SDK 11.0.100) with
+`Microsoft.Extensions.Hosting` 11.0.1.
+
 - **[V]** means verified by a probe. **[D]** means taken from documentation and not re-tested: the Claude API "Define
   tools" page and the Claude Code MCP page (code.claude.com/docs/en/mcp), both read on 2026-10-22.
 - Every code block in §1–§4 and §9 was compiled with `TreatWarningsAsErrors=true` and exercised end to end. The one

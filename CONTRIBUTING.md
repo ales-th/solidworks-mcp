@@ -6,7 +6,7 @@ Thanks for helping. This file states the rules every tool follows. The plan of r
 [`docs/mcp-sdk-notes.md`](docs/mcp-sdk-notes.md).
 
 ## Prerequisites
-- Windows 10/11 x64, the .NET 10 SDK, and git.
+- Windows 10/11 x64, the .NET 11 SDK, and git.
 - A SOLIDWORKS installation (tested: 2025 SP1.2) to build Core, the Server and the live tests.
   - The interop assemblies come from `<SOLIDWORKS>\api\redist`. The build finds them through `SOLIDWORKS_DIR` or the
     registry.
@@ -18,8 +18,8 @@ dotnet build                                   # everything (needs SOLIDWORKS in
 dotnet test --project tests/SolidWorksMcp.UnitTests
 dotnet test --project tests/SolidWorksMcp.LiveTests            # contract and offline tests; live tests are skipped
 $env:SWMCP_LIVE_TESTS=1; dotnet test --project tests/SolidWorksMcp.LiveTests   # live, with SOLIDWORKS running
-src/SolidWorksMcp.Server/bin/Debug/net10.0-windows/solidworks-mcp.exe --check-catalog
-python tools/mcp_smoke.py src/SolidWorksMcp.Server/bin/Debug/net10.0-windows/solidworks-mcp.exe [--scenario plate]
+src/SolidWorksMcp.Server/bin/Debug/net11.0-windows/solidworks-mcp.exe --check-catalog
+python tools/mcp_smoke.py src/SolidWorksMcp.Server/bin/Debug/net11.0-windows/solidworks-mcp.exe [--scenario plate]
 ```
 
 Live tests drive your real SOLIDWORKS. They create and close their own documents, and refuse to start while a document

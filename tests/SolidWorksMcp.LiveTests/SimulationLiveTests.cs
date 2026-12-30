@@ -538,6 +538,33 @@ public class SimulationLiveTests(LiveFixture fx) : LiveTest(fx)
         Assert.NotNull(again.Message);
     }
 
+    [Fact]
+    public async Task A_welded_square_tube_frame_is_analyzed_as_solids_with_its_miter_joints_bonded()
+    {
+        // 300 x 200 mm rectangle of 30 x 30 x 2.6 square tube, mitered: four structural-member bodies. Simulation
+        // starts them as beams (which reject face fixtures/loads); they must be treated as solids and their four miter
+        // joints bonded, otherwise the load face's tube flies off and the reactions do not balance.
+        string doc = await NewPartAsync("sim_weldment_frame");
+        var sk = new SketchService(S);
+        await sk.StartAsync(doc, new EntityRef { Name = "top" }, false);
+        await sk.AddAsync(doc, [new SketchEntity { Kind = "rectangle", Center = [0, 0], WidthMm = 300, HeightMm = 200 }]);
+        var wm = await new WeldmentService(S).MemberAsync(new WeldmentMemberRequest { Doc = doc, Type = "square tube", Size = "30 x 30 x 2.6" });
+        Assert.Equal(4, wm.Members.Count);
+        bool addinBefore = await AddinLoadedAsync(doc);
+        var r = await StaticAsync(new SimStaticRequest
+        {
+            Doc = doc, Material = "AISI 1020", MeshSizeMm = 6,
+            FixedFaces = [new EntityRef { At = [-165, 0, 0] }],
+            Loads = [new SimLoad { Kind = "force", Faces = [new EntityRef { At = [165, 0, 0] }], ValueN = 500, Direction = Json("[0,-1,0]") }],
+        });
+        Assert.Contains(r.Checks, c => c.Contains("treated 4 weldment beam bodies as solid", StringComparison.Ordinal));
+        Assert.Contains(r.Checks, c => c.Contains("bonded 4 touching face pairs", StringComparison.Ordinal));
+        Assert.InRange(r.MaxDisplacementMm, 0.4, 0.75); // one combined-body copy gives 0.556 mm
+        Assert.True(r.Reactions?.Balanced, $"reactions {string.Join(", ", r.Reactions!.TotalN)} N");
+        Assert.InRange(Math.Abs(r.Reactions!.TotalN[1]), 490, 510);
+        await AssertCleanAsync(doc, addinBefore);
+    }
+
     // ------------------------------------------------------------------ refusals
 
     [Fact]

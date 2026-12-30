@@ -25,10 +25,10 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    throw 'The .NET 10 SDK is required: https://dotnet.microsoft.com/download'
+    throw 'The .NET 11 SDK is required: https://dotnet.microsoft.com/download'
 }
 $sdks = (& dotnet --list-sdks) -join "`n"
-if ($sdks -notmatch '(?m)^10\.') { Write-Warning "No .NET 10 SDK found in:`n$sdks" }
+if ($sdks -notmatch '(?m)^11\.') { Write-Warning "No .NET 11 SDK found in:`n$sdks" }
 
 $version = ([xml](Get-Content (Join-Path $repo 'Directory.Build.props'))).Project.PropertyGroup.Version | Select-Object -First 1
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'

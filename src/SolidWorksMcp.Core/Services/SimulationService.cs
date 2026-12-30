@@ -248,13 +248,7 @@ public sealed partial class SimulationService(SwSession session)
     private static HashSet<string> Tracked(DocumentRegistry.Entry entry) =>
         Created.GetValue(entry, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
-    private sealed record Addin(CosmosWorks Cw, bool LoadedByCall, string? Path);
-
-    /// <summary>The entity-array flavour that the Simulation API accepted last (tried first next time).</summary>
-    private sealed class Flavor
-    {
-        public SwExt.SimArrayFlavor Preferred = SwExt.SimArrayFlavor.Variant;
-    }
+    private sealed record Addin(CwAddincallback Cb, CosmosWorks Cw, bool LoadedByCall, string? Path);
 
     // ------------------------------------------------------------------ sim_static
 
@@ -364,28 +358,34 @@ public sealed partial class SimulationService(SwSession session)
         if (assembly) box = UnionBox(comps.Select(c => c.AsmCompBox()));
         SimulationMath.CheckMeshSize(q.MeshSizeMm, volume);
 
+        int bodyCount = solids.Count;
         // Geometry first: a bad reference fails before anything changes.
-        var fixtures = SimulationMath.ParseFixtures(q.FixedFaces, q.Fixtures).Select(f => (f, Faces: FixtureFaces(ctx, d, f))).ToList();
-        var loadFaces = loads.Select(l => l.Kind == SimLoadKind.Gravity ? [] : EntityResolver.ResolveAll(ctx, d, l.Faces, $"{l.Arg}.faces", EntityKind.Face)).ToList();
-        var resolved = fixtures.SelectMany(f => f.Faces.Select(r => r.Info(f.f.Arg)))
-            .Concat(loads.SelectMany((l, i) => loadFaces[i].Select(r => r.Info($"{l.Arg}.faces")))).ToList();
-        var contacts = (q.Contacts ?? []).Select((c, i) =>
+        (Inputs Inputs, List<ResolvedInfo> Resolved) ResolveGeometry()
         {
-            string kind = (c?.Kind ?? "").Trim().ToLowerInvariant();
-            int t = kind switch
+            var fixtures = SimulationMath.ParseFixtures(q.FixedFaces, q.Fixtures).Select(f => (f, Faces: FixtureFaces(ctx, d, f))).ToList();
+            var loadFaces = loads.Select(l => l.Kind == SimLoadKind.Gravity ? [] : EntityResolver.ResolveAll(ctx, d, l.Faces, $"{l.Arg}.faces", EntityKind.Face)).ToList();
+            var resolved = fixtures.SelectMany(f => f.Faces.Select(r => r.Info(f.f.Arg)))
+                .Concat(loads.SelectMany((l, i) => loadFaces[i].Select(r => r.Info($"{l.Arg}.faces")))).ToList();
+            var contacts = (q.Contacts ?? []).Select((c, i) =>
             {
-                "no_penetration" => (int)swsContactSetTypeStaticNonLinear_e.swsContactSetTypeStaticNonLinearNoPenetration,
-                "bonded" => (int)swsContactSetTypeStaticNonLinear_e.swsContactSetTypeStaticNonLinearBonded,
-                "free" => (int)swsContactSetTypeStaticNonLinear_e.swsContactSetTypeStaticNonLinearFree,
-                _ => throw SwException.InvalidArgument($"contacts[{i}].kind must be no_penetration, bonded or free (got '{c?.Kind}')."),
-            };
-            if (type is not (swsAnalysisStudyType_e.swsAnalysisStudyTypeStatic or swsAnalysisStudyType_e.swsAnalysisStudyTypeNonlinear))
-                throw SwException.InvalidArgument("contacts are for static studies (sim_static).");
-            return (kind, t, EntityResolver.ResolveAll(ctx, d, c!.Source, $"contacts[{i}].source", EntityKind.Face),
-                EntityResolver.ResolveAll(ctx, d, c.Target, $"contacts[{i}].target", EntityKind.Face));
-        }).ToList();
-        if (contacts.Count > 0 && solids.Count < 2) throw SwException.InvalidArgument("contacts need at least two solid bodies (an assembly or a multibody part).");
-        var inputs = new Inputs(fixtures, loadFaces, LoadResultant(loads, loadFaces), box, solids.Count > 1, contacts);
+                string kind = (c?.Kind ?? "").Trim().ToLowerInvariant();
+                int t = kind switch
+                {
+                    "no_penetration" => (int)swsContactSetTypeStaticNonLinear_e.swsContactSetTypeStaticNonLinearNoPenetration,
+                    "bonded" => (int)swsContactSetTypeStaticNonLinear_e.swsContactSetTypeStaticNonLinearBonded,
+                    "free" => (int)swsContactSetTypeStaticNonLinear_e.swsContactSetTypeStaticNonLinearFree,
+                    _ => throw SwException.InvalidArgument($"contacts[{i}].kind must be no_penetration, bonded or free (got '{c?.Kind}')."),
+                };
+                if (type is not (swsAnalysisStudyType_e.swsAnalysisStudyTypeStatic or swsAnalysisStudyType_e.swsAnalysisStudyTypeNonlinear))
+                    throw SwException.InvalidArgument("contacts are for static studies (sim_static).");
+                return (kind, t, EntityResolver.ResolveAll(ctx, d, c!.Source, $"contacts[{i}].source", EntityKind.Face),
+                    EntityResolver.ResolveAll(ctx, d, c.Target, $"contacts[{i}].target", EntityKind.Face));
+            }).ToList();
+            if (contacts.Count > 0 && bodyCount < 2)
+                throw SwException.InvalidArgument("contacts need at least two solid bodies (an assembly or a multibody part).");
+            return (new Inputs(fixtures, loadFaces, LoadResultant(loads, loadFaces), box, bodyCount > 1, contacts), resolved);
+        }
+        var (inputs, resolved) = ResolveGeometry();
         var checks = new List<string>();
 
         // The material must be explicit: the given one (through material_set's checked logic), else the part's own; an
@@ -404,6 +404,9 @@ public sealed partial class SimulationService(SwSession session)
                 currentMaterial = set.Material;
                 assigned = true;
                 checks.Add($"material '{set.Material}' assigned and read back (was {(set.Previous is null ? "none" : $"'{set.Previous}'")})");
+                // Assigning the material rebuilds the part's body objects: every face resolved above is disconnected
+                // now (RPC_E_DISCONNECTED), and Simulation crashes if given one. Resolve the references again.
+                (inputs, resolved) = ResolveGeometry();
             }
             else if (currentMaterial.Length == 0)
                 throw SwException.InvalidArgument($"'{title}' has no material, so its stiffness and strength are unknown.",
@@ -431,6 +434,7 @@ public sealed partial class SimulationService(SwSession session)
         var st = State;
         Addin? addin = null;
         CWStudyManager? manager = null;
+        CWStudy? studyObj = null;
         string? created = null;
         int previousActive = -1;
         T? outcome = default;
@@ -458,7 +462,11 @@ public sealed partial class SimulationService(SwSession session)
                         ? "Check that the part has a solid body and that the study name is unused (sim_list)."
                         : $"{kind} studies may need a SOLIDWORKS Simulation licence beyond the one in SOLIDWORKS Premium; sim_static works with it.");
             created = study;
+            studyObj = s;
             checks.Add($"{kind} study '{study}' created (solid mesh)");
+            int convertedBeams = ConvertBeamsToSolids(s, checks);
+            if (convertedBeams > 0 && !assembly && inputs.Contacts is not { Count: > 0 })
+                BondConvertedBodies(ctx, s, type, checks);
             outcome = run(s, inputs, checks, total);
         }
         catch (Exception ex)
@@ -467,7 +475,7 @@ public sealed partial class SimulationService(SwSession session)
         }
 
         phase?.Invoke("cleaning up");
-        var clean = Cleanup(ctx, st, entry, addin, manager, created, q.KeepStudy && failure is null, previousActive);
+        var clean = Cleanup(ctx, st, entry, addin, manager, studyObj, created, q.KeepStudy && failure is null, previousActive);
         if (failure is not null)
         {
             string note = clean.Note + (assigned ? $" The material stays '{currentMaterial}' (it was {(previousMaterial is null ? "none" : $"'{previousMaterial}'")})." : "");
@@ -482,9 +490,10 @@ public sealed partial class SimulationService(SwSession session)
         return new Ran<T>(outcome!, title, currentMaterial, assigned, previousMaterial, clean, addin, inputs.FixtureFaces, resolved, checks, total);
     }
 
-    /// <summary>A solved study: its loads as applied, its mesh and how long each part took.</summary>
-    private sealed record Solved(CWLoadsAndRestraintsManager Lr, Flavor Flavor, IReadOnlyList<object> FixObjs, IReadOnlyList<SimLoadInfo> Loads,
-        SimMeshInfo Mesh, CWMesh MeshObj, double[]? Box, double SetupS, double MeshS, double SolveS);
+    /// <summary>A solved study: its loads as applied, its mesh and how long each part took (no Simulation COM objects:
+    /// they are released before the add-in is unloaded).</summary>
+    private sealed record Solved(IReadOnlyList<object> FixObjs, IReadOnlyList<SimLoadInfo> Loads,
+        SimMeshInfo Mesh, double[]? Box, double SetupS, double MeshS, double SolveS);
 
     private sealed record Outcome(SimRange VonMises, double[]? VonMisesAt, SimRange Displacement, double[]? DisplacementAt,
         SimDisplacementRanges? Components, double? YieldMpa, SimReactions? Reactions, SimMeshInfo Mesh, Solved Solved);
@@ -493,7 +502,7 @@ public sealed partial class SimulationService(SwSession session)
     private static Outcome Run(SwContext ctx, CWStudy s, Inputs inputs, IReadOnlyList<SimLoadSpec> loads, double? meshSizeMm,
         List<string> checks, Action<string>? phase, Stopwatch total)
     {
-        var solved = Solve(ctx, s, inputs, loads, meshSizeMm, checks, phase, total, null);
+        var (solved, meshObj) = Solve(ctx, s, inputs, loads, meshSizeMm, checks, phase, total, null);
         var res = s.Results ?? throw new SwException(ErrorCodes.VerifyFailed, "The solver reported success but the study has no results.");
         // A nonlinear study ramps its load over solution steps: its results are the last step's (the ranges give step 1, VERIFIED).
         bool nonlinear = s.AnalysisType == (int)swsAnalysisStudyType_e.swsAnalysisStudyTypeNonlinear;
@@ -524,11 +533,11 @@ public sealed partial class SimulationService(SwSession session)
         };
         CheckForceDirection(ctx, loads, comps, ures.Max, checks);
         // The reaction check reads the first step, which holds only part of a nonlinear study's load.
-        var reactions = nonlinear ? null : Reactions(ctx, res, solved.Mesh.Nodes, solved.FixObjs, solved.Flavor, loads, inputs.LoadResultant, checks);
+        var reactions = nonlinear ? null : Reactions(ctx, res, solved.Mesh.Nodes, solved.FixObjs, loads, inputs.LoadResultant, checks);
         if (nonlinear) checks.Add("reactions not read (nonlinear: they are per solution step)");
 
-        var vmAt = NodeAt(solved.MeshObj, vm.MaxNode, solved.Box);
-        var uAt = NodeAt(solved.MeshObj, ures.MaxNode, solved.Box);
+        var vmAt = NodeAt(meshObj, vm.MaxNode, solved.Box);
+        var uAt = NodeAt(meshObj, ures.MaxNode, solved.Box);
         if (vmAt is null || uAt is null) ctx.Warn("The location of the largest stress or displacement could not be read (mesh node coordinates).");
 
         var (yieldMpa, studyMaterial, mixed) = StudyYield(ctx, s);
@@ -542,19 +551,18 @@ public sealed partial class SimulationService(SwSession session)
     /// Fixture and loads (each read back), then the mesh (high quality, SOLIDWORKS' default size unless given) and the
     /// solver. <paramref name="beforeSolve"/> sets the study's own options once the mesh exists, as SOLIDWORKS' examples do.
     /// </summary>
-    private static Solved Solve(SwContext ctx, CWStudy s, Inputs inputs, IReadOnlyList<SimLoadSpec> loads, double? meshSizeMm,
+    private static (Solved Solved, CWMesh MeshObj) Solve(SwContext ctx, CWStudy s, Inputs inputs, IReadOnlyList<SimLoadSpec> loads, double? meshSizeMm,
         List<string> checks, Action<string>? phase, Stopwatch total, Action? beforeSolve)
     {
         var lr = s.LoadsAndRestraintsManager
                  ?? throw new SwException(ErrorCodes.FeatureFailed, "The new study has no loads-and-restraints manager.");
-        var flavor = new Flavor();
 
         phase?.Invoke("applying fixtures and loads");
         var fixObjs = new List<object>();
         foreach (var (spec, faces) in inputs.Fixtures)
         {
             var objs = faces.Select(r => r.Obj).ToList();
-            var (restraint, rerr, how) = AddOnEntities(lr, objs, flavor, a =>
+            var (restraint, rerr, how) = AddOnEntities(lr, objs, a =>
             {
                 var r = lr.AddRestraint(spec.Code, a, null, out int e);
                 return (r, e);
@@ -576,7 +584,7 @@ public sealed partial class SimulationService(SwSession session)
 
         var applied = new List<SimLoadInfo>();
         for (int i = 0; i < loads.Count; i++)
-            applied.Add(ApplyLoad(ctx, lr, loads[i], inputs.LoadFaces[i], flavor, checks));
+            applied.Add(ApplyLoad(ctx, lr, loads[i], inputs.LoadFaces[i], checks));
         foreach (var (kind, ctype, src, tgt) in inputs.Contacts ?? [])
             AddContactSet(s, kind, ctype, src, tgt, checks);
         if (inputs.SeveralBodies) ReportContact(s, checks);
@@ -620,7 +628,7 @@ public sealed partial class SimulationService(SwSession session)
                 SimulationMath.RunHint(run));
         checks.Add("solver status 0");
         phase?.Invoke("reading results");
-        return new Solved(lr, flavor, fixObjs, applied, meshInfo, mesh, inputs.Box, setupS, meshClock.Elapsed.TotalSeconds, solveClock.Elapsed.TotalSeconds);
+        return (new Solved(fixObjs, applied, meshInfo, inputs.Box, setupS, meshClock.Elapsed.TotalSeconds, solveClock.Elapsed.TotalSeconds), mesh);
     }
 
     // ------------------------------------------------------------------ sim_run: thermal
@@ -652,10 +660,9 @@ public sealed partial class SimulationService(SwSession session)
         var r = Execute(ctx, q, [], study, material, phase, swsAnalysisStudyType_e.swsAnalysisStudyTypeThermal, (s, inputs, checks, total) =>
         {
             var lr = s.LoadsAndRestraintsManager ?? throw new SwException(ErrorCodes.FeatureFailed, "The new study has no loads-and-restraints manager.");
-            var flavor = new Flavor();
             phase?.Invoke("applying thermal loads");
-            var applied = thermal.Select((t, i) => ApplyThermal(lr, t, faces[i], flavor, checks)).ToList();
-            var solved = Solve(ctx, s, inputs, [], q.MeshSizeMm, checks, phase, total, () =>
+            var applied = thermal.Select((t, i) => ApplyThermal(lr, t, faces[i], checks)).ToList();
+            var (solved, _) = Solve(ctx, s, inputs, [], q.MeshSizeMm, checks, phase, total, () =>
             {
                 var to = s.ThermalStudyOptions ?? throw new SwException(ErrorCodes.FeatureFailed, "The thermal study has no options object.");
                 to.SolutionType = (int)swsThermalSolutionType_e.swsThermalSolutionTypeSteadyState;
@@ -707,7 +714,7 @@ public sealed partial class SimulationService(SwSession session)
     }
 
     /// <summary>One thermal load: added on its faces, its value set in SI inside Begin/EndEdit, and read back.</summary>
-    private static SimThermalLoadInfo ApplyThermal(CWLoadsAndRestraintsManager lr, SimThermalSpec t, List<Resolved> faces, Flavor flavor, List<string> checks)
+    private static SimThermalLoadInfo ApplyThermal(CWLoadsAndRestraintsManager lr, SimThermalSpec t, List<Resolved> faces, List<string> checks)
     {
         var objs = faces.Select(r => r.Obj).ToList();
         double area = faces.Sum(f => f.Obj is IFace2 face ? face.GetArea() : 0);
@@ -723,7 +730,7 @@ public sealed partial class SimulationService(SwSession session)
         {
             case SimThermalKind.Temperature:
             {
-                var (x, err, how) = AddOnEntities(lr, objs, flavor, a => (lr.AddTemperature(a, out int e), e));
+                var (x, err, how) = AddOnEntities(lr, objs, a => (lr.AddTemperature(a, out int e), e));
                 if (x is null) throw Refused(err, how, "temperature");
                 x.TemperatureBeginEdit();
                 x.Unit = Kelvin;
@@ -736,7 +743,7 @@ public sealed partial class SimulationService(SwSession session)
             }
             case SimThermalKind.Convection:
             {
-                var (x, err, how) = AddOnEntities(lr, objs, flavor, a => (lr.AddConvection(a, out int e), e));
+                var (x, err, how) = AddOnEntities(lr, objs, a => (lr.AddConvection(a, out int e), e));
                 if (x is null) throw Refused(err, how, "convection");
                 x.ConvectionBeginEdit();
                 x.Unit = Kelvin;
@@ -754,7 +761,7 @@ public sealed partial class SimulationService(SwSession session)
             }
             case SimThermalKind.HeatPower:
             {
-                var (x, err, how) = AddOnEntities(lr, objs, flavor, a => (lr.AddHeatPower(a, out int e), e));
+                var (x, err, how) = AddOnEntities(lr, objs, a => (lr.AddHeatPower(a, out int e), e));
                 if (x is null) throw Refused(err, how, "heat power");
                 x.HeatPowerBeginEdit();
                 x.Unit = 0; // W
@@ -767,7 +774,7 @@ public sealed partial class SimulationService(SwSession session)
             }
             default:
             {
-                var (x, err, how) = AddOnEntities(lr, objs, flavor, a => (lr.AddHeatFlux(a, out int e), e));
+                var (x, err, how) = AddOnEntities(lr, objs, a => (lr.AddHeatFlux(a, out int e), e));
                 if (x is null) throw Refused(err, how, "heat flux");
                 x.HeatFluxBeginEdit();
                 x.Unit = 0; // W/m²
@@ -821,7 +828,7 @@ public sealed partial class SimulationService(SwSession session)
         var type = kind == "frequency" ? swsAnalysisStudyType_e.swsAnalysisStudyTypeFrequency : swsAnalysisStudyType_e.swsAnalysisStudyTypeBuckling;
         var r = Execute(ctx, q, loads, study, material, phase, type, (s, inputs, checks, total) =>
         {
-            var solved = Solve(ctx, s, inputs, loads, q.MeshSizeMm, checks, phase, total, () =>
+            var (solved, _) = Solve(ctx, s, inputs, loads, q.MeshSizeMm, checks, phase, total, () =>
             {
                 if (kind == "frequency")
                 {
@@ -893,7 +900,7 @@ public sealed partial class SimulationService(SwSession session)
     }
 
     /// <summary>Adds one pressure or force and reads its value back.</summary>
-    private static SimLoadInfo ApplyLoad(SwContext ctx, CWLoadsAndRestraintsManager lr, SimLoadSpec load, List<Resolved> faces, Flavor flavor,
+    private static SimLoadInfo ApplyLoad(SwContext ctx, CWLoadsAndRestraintsManager lr, SimLoadSpec load, List<Resolved> faces,
         List<string> checks)
     {
         if (load.Kind == SimLoadKind.Gravity) return ApplyGravity(ctx, lr, load, checks);
@@ -901,7 +908,7 @@ public sealed partial class SimulationService(SwSession session)
         if (load.Kind == SimLoadKind.Pressure)
         {
             // VERIFIED recipe: AddPressure(normal), then Unit = 0 (N/m²) and Value in Pa inside Begin/EndEdit.
-            var (p, perr, how) = AddOnEntities(lr, objs, flavor, a =>
+            var (p, perr, how) = AddOnEntities(lr, objs, a =>
             {
                 var x = lr.AddPressure((int)swsPressureType_e.swsPressureTypeNormal, a, null, out int e);
                 return (x, e);
@@ -949,7 +956,7 @@ public sealed partial class SimulationService(SwSession session)
         const int faceSelection = (int)swsSelectionType_e.swsSelectionFaceEdgeVertexPoint;
         int refDirType = normal ? -1 : 2; // -1: no direction reference; 2: a face or plane
         string api = "AddForce3";
-        var (f, ferr, fhow) = AddOnEntities(lr, objs, flavor, a =>
+        var (f, ferr, fhow) = AddOnEntities(lr, objs, a =>
         {
             var x = lr.AddForce3(forceType, faceSelection, refDirType, 0, 0, 0, ComArgs.Empty, ComArgs.Empty, false, false, 0, 0, ucode, load.Value,
                 comps, false, false, a, plane, false, out int e);
@@ -959,7 +966,7 @@ public sealed partial class SimulationService(SwSession session)
         {
             api = "AddForce2";
             string first = $"AddForce3: {Name<swsForceError_e>(ferr)}{fhow}";
-            (f, ferr, fhow) = AddOnEntities(lr, objs, flavor, a =>
+            (f, ferr, fhow) = AddOnEntities(lr, objs, a =>
             {
                 var x = lr.AddForce2(forceType, faceSelection, a, plane, out int e);
                 return (x, e);
@@ -1073,24 +1080,23 @@ public sealed partial class SimulationService(SwSession session)
     {
         var cm = s.ContactManager ?? throw new SwException(ErrorCodes.FeatureFailed, "The study has no contact manager.");
         int before = cm.ContactSetCount;
-        int last = -1;
-        foreach (var fl in SwExt.SimFlavors(SwExt.SimArrayFlavor.Variant))
+        try
         {
-            try
+            var set = (object?)cm.CreateContactSet2(type, (int)swsSelectionType_e.swsSelectionFaceEdgeVertexPoint,
+                SwExt.SimEntityArray(src.Select(r => r.Obj).ToList()), SwExt.SimEntityArray(tgt.Select(r => r.Obj).ToList()), out int err);
+            if (set is not null && err == 0 && cm.ContactSetCount == before + 1)
             {
-                var set = (object?)cm.CreateContactSet2(type, (int)swsSelectionType_e.swsSelectionFaceEdgeVertexPoint,
-                    SwExt.SimEntityArray(src.Select(r => r.Obj).ToList(), fl), SwExt.SimEntityArray(tgt.Select(r => r.Obj).ToList(), fl), out int err);
-                last = err;
-                if (set is not null && err == 0 && cm.ContactSetCount == before + 1)
-                {
-                    checks.Add($"{kind} contact set between {src.Count} and {tgt.Count} face(s)");
-                    return;
-                }
+                checks.Add($"{kind} contact set between {src.Count} and {tgt.Count} face(s)");
+                return;
             }
-            catch (COMException ex) when (!ComArgs.IsDisconnect(ex) && !ComArgs.IsRejected(ex)) { last = -1; }
+            throw new SwException(ErrorCodes.FeatureFailed, $"Simulation did not accept the {kind} contact set ({Name<swsContactSetError_e>(err)}).",
+                "Source and target must be faces of different bodies; target faces only.");
         }
-        throw new SwException(ErrorCodes.FeatureFailed, $"Simulation did not accept the {kind} contact set ({Name<swsContactSetError_e>(last)}).",
-            "Source and target must be faces of different bodies; target faces only.");
+        catch (COMException ex) when (!ComArgs.IsDisconnect(ex) && !ComArgs.IsRejected(ex))
+        {
+            throw new SwException(ErrorCodes.FeatureFailed, $"Simulation did not accept the {kind} contact set: {ex.Message}",
+                "Source and target must be faces of different bodies; target faces only.", ex);
+        }
     }
 
     /// <summary>
@@ -1103,7 +1109,8 @@ public sealed partial class SimulationService(SwSession session)
         {
             if (s.ContactManager is not { } cm) return;
             cm.GetGlobalContact(out int type, out _);
-            checks.Add($"global contact between the bodies: {SimulationMath.ContactName(type)} (SOLIDWORKS' default)");
+            checks.Add($"global contact between the bodies: {SimulationMath.ContactName(type)} (SOLIDWORKS' default)" +
+                       (cm.ContactSetCount > 0 ? $"; {cm.ContactSetCount} local contact set(s)" : ""));
         }
         catch (COMException e) when (!ComArgs.IsDisconnect(e)) { /* reported only */ }
     }
@@ -1189,7 +1196,7 @@ public sealed partial class SimulationService(SwSession session)
     /// Tier B (GUESS: the reading is not verified live yet): the fixture reactions must cancel the applied loads. Read
     /// with GetReactionForcesAndMomentsWithSelections on the fixed faces; a mismatch is a warning, not a failure.
     /// </summary>
-    private static SimReactions? Reactions(SwContext ctx, CWResults res, int nodes, IReadOnlyList<object> fixObjs, Flavor flavor,
+    private static SimReactions? Reactions(SwContext ctx, CWResults res, int nodes, IReadOnlyList<object> fixObjs,
         IReadOnlyList<SimLoadSpec> loads, Vec3? load, List<string> checks)
     {
         if (fixObjs.Count == 0) return null;
@@ -1201,18 +1208,14 @@ public sealed partial class SimulationService(SwSession session)
         Vec3? total = null;
         int err = -1;
         string? problem = null;
-        foreach (var fl in SwExt.SimFlavors(flavor.Preferred))
+        try
         {
-            try
-            {
-                var summary = res.SimReactionSummary(SwExt.SimEntityArray(fixObjs, fl), Newton, out err);
-                total = err == 0 ? SimulationMath.ReactionTotal(summary) : null;
-            }
-            catch (COMException ex) when (!ComArgs.IsDisconnect(ex) && !ComArgs.IsRejected(ex))
-            {
-                problem = ex.Message;
-            }
-            if (total is not null) break;
+            var summary = res.SimReactionSummary(SwExt.SimEntityArray(fixObjs), Newton, out err);
+            total = err == 0 ? SimulationMath.ReactionTotal(summary) : null;
+        }
+        catch (COMException ex) when (!ComArgs.IsDisconnect(ex) && !ComArgs.IsRejected(ex))
+        {
+            problem = ex.Message;
         }
         if (total is not Vec3 r)
         {
@@ -1422,13 +1425,16 @@ public sealed partial class SimulationService(SwSession session)
             finally
             {
                 // Unload when this call loaded the add-in, or an earlier sim_static did and left it loaded for a kept study.
-                bool ours = addin.LoadedByCall || st.AddinLoadedByServer;
+                bool loadedByCall = addin.LoadedByCall;
+                bool ours = loadedByCall || st.AddinLoadedByServer;
                 if (ours)
                 {
                     // After an error the list may not have been read yet: count now (no manager at all = nothing changed).
-                    int count = remaining?.Count ?? (manager is not null ? SafeCount(manager) : addin.LoadedByCall ? 0 : -1);
-                    var (unloaded, left) = MaybeUnload(ctx, st, entry, addin.Path, count);
-                    addinInfo = new SimAddinInfo { LoadedByCall = addin.LoadedByCall, Unloaded = unloaded, LeftLoaded = left };
+                    int count = remaining?.Count ?? (manager is not null ? SafeCount(manager) : loadedByCall ? 0 : -1);
+                    string? path = addin.Path;
+                    ReleaseSimulation(addin, manager, null);
+                    var (unloaded, left) = MaybeUnload(ctx, st, entry, path, count);
+                    addinInfo = new SimAddinInfo { LoadedByCall = loadedByCall, Unloaded = unloaded, LeftLoaded = left };
                 }
             }
             return new SimDeleteResult
@@ -1452,7 +1458,7 @@ public sealed partial class SimulationService(SwSession session)
     /// it and no study is left. Never throws: problems become warnings and are summed up in <see cref="CleanupResult.Note"/>.
     /// </summary>
     private static CleanupResult Cleanup(SwContext ctx, SimState st, DocumentRegistry.Entry entry, Addin? addin, CWStudyManager? manager,
-        string? created, bool keep, int previousActive)
+        CWStudy? study, string? created, bool keep, int previousActive)
     {
         bool deleted = false, kept = false;
         var notes = new List<string>();
@@ -1499,10 +1505,33 @@ public sealed partial class SimulationService(SwSession session)
         if (addin is { LoadedByCall: true })
         {
             int remaining = manager is null ? 0 : SafeCount(manager);
-            (unloaded, left) = MaybeUnload(ctx, st, entry, addin.Path, remaining);
+            string? path = addin.Path;
+            // Release every Simulation COM object before unloading the add-in: cosworks 33.5 crashes SOLIDWORKS
+            // (combase.dll access violation, a few seconds later) when a CwAddincallback/CosmosWorks/study reference is
+            // still alive across UnloadAddIn.
+            ReleaseSimulation(addin, manager, study);
+            (unloaded, left) = MaybeUnload(ctx, st, entry, path, remaining);
             if (unloaded) notes.Add("The Simulation add-in was unloaded again.");
         }
         return new CleanupResult(deleted, kept, unloaded, left, notes.Count == 0 ? "" : " " + string.Join(" ", notes));
+    }
+
+    private static void ReleaseSimulation(Addin? addin, CWStudyManager? manager, CWStudy? study)
+    {
+        ReleaseCom(study);
+        ReleaseCom(manager);
+        ReleaseCom(addin?.Cw);
+        ReleaseCom(addin?.Cb);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+    }
+
+    private static void ReleaseCom(object? com)
+    {
+        if (com is null || !Marshal.IsComObject(com)) return;
+        try { Marshal.FinalReleaseComObject(com); }
+        catch (Exception ex) when (ex is COMException or InvalidComObjectException or ArgumentException) { /* already gone */ }
     }
 
     /// <summary>
@@ -1550,7 +1579,7 @@ public sealed partial class SimulationService(SwSession session)
     private static Addin EnsureAddin(SwContext ctx, SimState st)
     {
         var cb = ctx.App.SimulationAddin();
-        if (cb is not null) return new Addin(Cosmos(cb), false, st.AddinPath ?? CosworksPath(ctx.App));
+        if (cb is not null) return new Addin(cb, Cosmos(cb), false, st.AddinPath ?? CosworksPath(ctx.App));
 
         string path = CosworksPath(ctx.App) ?? throw new SwException(ErrorCodes.AddinUnavailable,
             "SOLIDWORKS Simulation is not installed: there is no Simulation\\cosworks.dll in the SOLIDWORKS folder.",
@@ -1575,12 +1604,17 @@ public sealed partial class SimulationService(SwSession session)
         }
         try
         {
-            return new Addin(Cosmos(cb), r == (int)swLoadAddinError_e.swSuccess, path);
+            return new Addin(cb, Cosmos(cb), r == (int)swLoadAddinError_e.swSuccess, path);
         }
         catch (SwException)
         {
             if (r == (int)swLoadAddinError_e.swSuccess)
+            {
+                ReleaseCom(cb);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
                 try { ctx.App.UnloadAddIn(path); } catch (COMException ex) when (!ComArgs.IsDisconnect(ex)) { /* best effort */ }
+            }
             throw;
         }
     }
@@ -1640,38 +1674,143 @@ public sealed partial class SimulationService(SwSession session)
     // ------------------------------------------------------------------ helpers
 
     /// <summary>
-    /// Adds a fixture or load on entities, trying the by-value array flavours (the last accepted one first); a refused
-    /// try is removed again. Returns the item, the last error, and " (… array)" naming the flavour that worked.
+    /// Simulation puts weldment structural members into a new study as beam bodies, even when a solid mesh is requested.
+    /// Beam bodies accept no face fixtures or loads; treat them as solid bodies (Simulation's "Treat as Solid") before
+    /// applying anything, so the study analyzes the solid faces the caller references.
+    /// </summary>
+    private static int ConvertBeamsToSolids(CWStudy s, List<string> checks)
+    {
+        var beams = s.BeamManager;
+        if (beams is null) return 0;
+        int count = beams.BeamCount;
+        if (count <= 0) return 0;
+        int converted = 0;
+        for (int guard = 0; guard < count + 8; guard++)
+        {
+            int left = beams.BeamCount;
+            if (left <= 0) break;
+            var beam = beams.GetBeamBodyAt(0, out int err);
+            if (beam is null)
+                throw new SwException(ErrorCodes.FeatureFailed,
+                    $"Simulation lists {left} weldment beam body(ies) but could not return one (code {err}).",
+                    "The study needs solid bodies for face fixtures and loads.");
+            string name;
+            try { name = beam.BeamBodyName ?? "?"; } catch (COMException ex) when (!ComArgs.IsDisconnect(ex)) { name = "?"; }
+            beam.ConvertToSolidBody();
+            if (beams.BeamCount >= left)
+                throw new SwException(ErrorCodes.FeatureFailed,
+                    $"Simulation could not treat the weldment beam body '{name}' as a solid body.",
+                    "This study applies face fixtures and loads, which beam bodies do not accept; check the weldment in SOLIDWORKS.");
+            converted++;
+        }
+        if (beams.BeamCount > 0)
+            throw new SwException(ErrorCodes.FeatureFailed,
+                $"Simulation still lists {beams.BeamCount} weldment beam body(ies) after treating them as solids.",
+                "The study needs solid bodies for face fixtures and loads.");
+        checks.Add($"treated {converted} weldment beam bod{(converted == 1 ? "y" : "ies")} as solid");
+        return converted;
+    }
+
+    /// <summary>
+    /// Bonded welds for converted weldment solids: after beam bodies become solids, Simulation's global contact does
+    /// not connect their touching faces (they stay free, and a face-fixed frame moves as separate bodies). Find pairs of
+    /// touching planar faces on different solid bodies (coplanar, opposite normals, overlapping boxes) and add bonded
+    /// local contact sets for them, as Simulation's contact recognition does for ordinary multibody parts.
+    /// </summary>
+    private static void BondConvertedBodies(SwContext ctx, CWStudy s, swsAnalysisStudyType_e type, List<string> checks)
+    {
+        CWContactManager? cm;
+        try { cm = s.ContactManager; } catch (COMException ex) when (!ComArgs.IsDisconnect(ex)) { return; }
+        if (cm is null) return;
+        List<IBody2> bodies;
+        try { bodies = ctx.Part().Bodies(swBodyType_e.swSolidBody, visibleOnly: false); }
+        catch (COMException ex) when (!ComArgs.IsDisconnect(ex)) { return; }
+        if (bodies.Count < 2) return;
+
+        // The contact-set type code is per study kind: bonded = 1 for static/nonlinear and thermal, 0 for frequency/buckling.
+        int contactType = type is swsAnalysisStudyType_e.swsAnalysisStudyTypeFrequency or swsAnalysisStudyType_e.swsAnalysisStudyTypeBuckling
+            ? (int)swsContactType_e.swsContactTypeBonded : 1;
+        const double tol = 1e-5; // 0.01 mm in meters: coincident weldment faces
+        var faces = new List<(IFace2 Face, Vec3 Normal, Vec3 Center, double[] Box)>[bodies.Count];
+        var bodyBoxes = new double[bodies.Count][];
+        for (int i = 0; i < bodies.Count; i++)
+        {
+            faces[i] = [];
+            try { bodyBoxes[i] = bodies[i].Box(); } catch (COMException ex) when (!ComArgs.IsDisconnect(ex)) { bodyBoxes[i] = []; continue; }
+            List<IFace2> fs;
+            try { fs = bodies[i].Faces(); } catch (COMException ex) when (!ComArgs.IsDisconnect(ex)) { continue; }
+            foreach (var f in fs)
+            {
+                try
+                {
+                    if (Topology.SurfaceKind(f.Surface()) != "plane") continue;
+                    var n = f.NormalVec();
+                    var bb = f.Box();
+                    if (n.Length < 3 || bb.Length < 6) continue;
+                    var bv = new Vec3(n[0], n[1], n[2]);
+                    if (bv.Length < 1e-9) continue;
+                    var c = new Vec3((bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2);
+                    faces[i].Add((f, bv.Normalized(), c, bb));
+                }
+                catch (COMException ex) when (!ComArgs.IsDisconnect(ex)) { /* skip an unreadable face */ }
+            }
+        }
+
+        int added = 0, refused = 0;
+        for (int a = 0; a < bodies.Count; a++)
+            for (int b = a + 1; b < bodies.Count; b++)
+            {
+                if (!BoxesTouch(bodyBoxes[a], bodyBoxes[b], tol)) continue;
+                foreach (var fa in faces[a])
+                    foreach (var fb in faces[b])
+                    {
+                        if (fa.Normal.Dot(fb.Normal) > -0.999) continue;             // outward normals must face each other
+                        if (Math.Abs(fa.Normal.Dot(fb.Center - fa.Center)) > tol) continue; // same plane
+                        if (!BoxesTouch(fa.Box, fb.Box, tol)) continue;               // overlapping face extents
+                        try
+                        {
+                            int before = cm.ContactSetCount;
+                            var set = (object?)cm.CreateContactSet2(contactType, (int)swsSelectionType_e.swsSelectionFaceEdgeVertexPoint,
+                                SwExt.SimEntityArray([fa.Face]), SwExt.SimEntityArray([fb.Face]), out int err);
+                            if (set is not null && err == 0 && cm.ContactSetCount == before + 1) added++;
+                            else refused++;
+                        }
+                        catch (COMException ex) when (!ComArgs.IsDisconnect(ex) && !ComArgs.IsRejected(ex)) { refused++; }
+                    }
+            }
+        if (added > 0)
+            checks.Add($"bonded {added} touching face pair{(added == 1 ? "" : "s")} between the converted weldment bodies (local contact sets)");
+        if (refused > 0) ctx.Warn($"{refused} touching face pair(s) between the converted weldment bodies could not be bonded.");
+    }
+
+    private static bool BoxesTouch(double[] a, double[] b, double tol)
+    {
+        if (a.Length < 6 || b.Length < 6) return true;
+        for (int k = 0; k < 3; k++)
+            if (Math.Min(a[k + 3], b[k + 3]) + tol < Math.Max(a[k], b[k])) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Adds a fixture, load or thermal boundary condition on entities with the by-value VARIANT array and removes a
+    /// half-made item when Simulation refuses it. Returns the item, the error code, and " (…)" describing the array.
     /// </summary>
     private static (T? Item, int Error, string How) AddOnEntities<T>(CWLoadsAndRestraintsManager lr, IReadOnlyList<object> entities,
-        Flavor flavor, Func<object, (T? Item, int Error)> add) where T : class
+        Func<object, (T? Item, int Error)> add) where T : class
     {
-        int last = -1;
-        string? thrown = null;
-        foreach (var fl in SwExt.SimFlavors(flavor.Preferred))
+        int before = SafeCount(lr);
+        try
         {
-            int before = SafeCount(lr);
-            T? item = null;
-            int err;
-            try
-            {
-                (item, err) = add(SwExt.SimEntityArray(entities, fl));
-            }
-            catch (COMException ex) when (!ComArgs.IsDisconnect(ex) && !ComArgs.IsRejected(ex))
-            {
-                // A VARIANT flavour the member can't take may raise instead of returning an error: try the next one.
-                (item, err) = (null, -1);
-                thrown = ex.Message;
-            }
-            if (item is not null && err == 0)
-            {
-                flavor.Preferred = fl;
-                return (item, 0, $", {(fl == SwExt.SimArrayFlavor.Variant ? "variant" : "dispatch")} array");
-            }
-            last = err;
+            var (item, err) = add(SwExt.SimEntityArray(entities));
+            if (item is not null && err == 0) return (item, 0, ", variant array");
             RemoveNewItems(lr, before);
+            return (null, err, "");
         }
-        return (null, last, thrown is null ? "" : $"; {thrown}");
+        catch (COMException ex) when (!ComArgs.IsDisconnect(ex) && !ComArgs.IsRejected(ex))
+        {
+            RemoveNewItems(lr, before);
+            return (null, -1, $"; {ex.Message}");
+        }
     }
 
     /// <summary>Deletes loads/fixtures added after index <paramref name="before"/> (a half-made item from a refused try).</summary>

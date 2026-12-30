@@ -1,6 +1,21 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.1 (2026-12-30)
+- Fork release based on 0.1.0.
+- Upgraded to .NET 11: `net11.0-windows`, SDK `11.0.100` in `global.json`, `Microsoft.Extensions.Hosting` 11.0.1;
+  removed explicit `Microsoft.Extensions.Logging.Abstractions` references; updated docs and `install.ps1` for .NET 11.
+- Simulation fixes (SOLIDWORKS 2025 SP5, Simulation 33.5.0.53):
+  - weldment structural members are treated as solid bodies before fixtures/loads (Simulation's default beam bodies
+    reject face fixtures/loads), and touching planar joints between converted bodies are bonded with local contact sets
+    when global contact stays free;
+  - Simulation entity arrays are always VARIANT arrays: the old VT_DISPATCH fallback crashed `cosworks` 33.5
+    (`0xC0000005`);
+  - face references are re-resolved after material assignment, which disconnects faces resolved before it;
+  - Simulation COM objects are released before `UnloadAddIn`, which otherwise crashed SOLIDWORKS in `combase.dll` a few
+    seconds later;
+  - added a welded square-tube frame live regression test.
+
+## 0.1.0
 - Foundation:
   - STA COM dispatcher with timeouts, BUSY, late completions, early DIALOG_BLOCKING and a cross-process lock;
   - Win32 dialog watchdog with provenance;

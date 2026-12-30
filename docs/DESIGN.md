@@ -83,7 +83,7 @@ wrong), from building verified workarounds for every feature, and from the desig
 MCP client (Claude Code / Desktop / …)
         │  JSON-RPC over stdio (protocol 2025-06-18 and 2026-07-28)
 ┌───────▼─────────────────────────────────────────────────────────────┐
-│ SolidWorksMcp.Server  (net10.0-windows exe "solidworks-mcp")
+│ SolidWorksMcp.Server  (net11.0-windows exe "solidworks-mcp")
 │  • empty Host, stderr + file logging, invariant culture, Console.Out→stderr
 │  • ServerInstructions, McpJson (snake_case enums), ToolErrorFilter, catalog check
 │  • Tool classes [McpServerToolType] per area → Core services → JSON text
@@ -1056,7 +1056,7 @@ What changes the plan:
 ---
 
 ## 8. Distribution and installation
-- **Prerequisites:** Windows 10/11 x64, SOLIDWORKS (2025 tested), the .NET 10 SDK (pinned by `global.json`), and git.
+- **Prerequisites:** Windows 10/11 x64, SOLIDWORKS (2025 tested), the .NET 11 SDK (pinned by `global.json`), and git.
 - **Build:** `dotnet build -c Release`.
   - The interop location is read from `SOLIDWORKS_DIR`, then the registry
     (`HKLM\SOFTWARE\SolidWorks\SOLIDWORKS <year>\Setup\SolidWorks Folder`), then the default path.

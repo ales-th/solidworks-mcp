@@ -12,7 +12,7 @@ is written in C# against SolidWorks' official COM API.
 > **Unofficial.** This project is not affiliated with, endorsed by or supported by Dassault Systèmes. SOLIDWORKS is a
 > trademark of Dassault Systèmes SolidWorks Corporation.
 
-> **Status: 0.1.0 pre-release.** Every tool passes the offline contract tests and the live tests against a real
+> **Status: 0.1.1.** Every tool passes the offline contract tests and the live tests against a real
 > SOLIDWORKS 2025 ([live status](#live-test-status), [known issues](#known-issues)). Other SOLIDWORKS versions are
 > untested; please report what you find.
 
@@ -52,7 +52,7 @@ about 115 of 187 tools were broken or silently wrong.
 Requirements:
 - Windows 10/11 x64;
 - SOLIDWORKS (tested: **2025 SP1.2**; other versions are untested, so please report results);
-- the [.NET 10 SDK](https://dotnet.microsoft.com/download);
+- the [.NET 11 SDK](https://dotnet.microsoft.com/download);
 - git.
 
 ```powershell

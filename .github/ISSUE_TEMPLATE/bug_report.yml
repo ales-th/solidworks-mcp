@@ -17,7 +17,7 @@ body:
     id: versions
     attributes:
       label: SOLIDWORKS version and server version
-      placeholder: "SOLIDWORKS 2025 SP1.2, solidworks-mcp 0.1.0"
+      placeholder: "SOLIDWORKS 2025 SP1.2, solidworks-mcp 0.1.1"
     validations:
       required: true
   - type: textarea
