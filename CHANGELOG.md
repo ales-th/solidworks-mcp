@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.4 (2027-01-01)
+- `feature_mirror` also mirrors bodies (roadmap T5.11, bodies): pass `bodies` (body ids, names, or points on their
+  faces) instead of `features`, plus `plane` (a reference plane or planar face). Uses `InsertMirrorFeature2` with the
+  bodies selected on mark 256, creating a verified `MirrorSolid` feature.
+  - Default (`merge:false`): each seed body is copied as a new body (single seed `Mirror1`, several `Mirror1[1..n]`);
+    the originals stay untouched. Verified by the reflected center, volume, area, vertices, face signatures and
+    bounding box (axis-aligned and oblique planes); checks name the new bodies and their ids.
+  - `merge:true` (solid bodies only): touching or overlapping mirrored solids fuse with the bodies they touch; verified
+    by volume growth, reflected geometry inside the result and the union bounding box. SOLIDWORKS creates no feature
+    when a mirrored solid touches nothing, and a symmetric mirror adding no material is rolled back.
+  - Surface bodies mirror into new surface bodies (merge refused); failures roll back.
+  - `features` and `bodies` are mutually exclusive; argument errors are checked before anything changes.
+- Docs: API notes for body mirroring, tool reference regenerated (164 tools, same catalog size), README and skill
+  updated. Live tests: 434 (7 new mirror-body cases, including planar-face, oblique-plane, merged, surface and
+  rollback cases).
+
 ## 0.1.3 (2026-12-30)
 - Weldments: custom profile libraries and custom profiles (roadmap T8.1).
   - `weldment_member` finds profile folders from SOLIDWORKS' current Weldment Profiles file location, the

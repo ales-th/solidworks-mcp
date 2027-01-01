@@ -119,9 +119,14 @@ public sealed record CircularPatternRequest
 public sealed record MirrorRequest
 {
     public string? Doc { get; init; }
+    /// <summary>Features to mirror (by name). Pass features or bodies, not both.</summary>
     public IReadOnlyList<string>? Features { get; init; }
+    /// <summary>Bodies to mirror. Pass features or bodies, not both.</summary>
+    public IReadOnlyList<EntityRef>? Bodies { get; init; }
     /// <summary>Reference plane or planar face.</summary>
     public EntityRef? Plane { get; init; }
+    /// <summary>Solid bodies only: merge the mirrored bodies with bodies they touch or overlap (default false: separate copies).</summary>
+    public bool Merge { get; init; }
     public string? Name { get; init; }
     public bool KeepOnFailure { get; init; }
 }
@@ -150,6 +155,7 @@ public sealed partial class PartFeatureService(SwSession session)
     private static readonly FeatureSpec LinearSpec = new("feature_pattern_linear", ["LPattern"], VolumeRule.Change);
     private static readonly FeatureSpec CircularSpec = new("feature_pattern_circular", ["CirPattern"], VolumeRule.Change);
     private static readonly FeatureSpec MirrorSpec = new("feature_mirror", ["MirrorPattern"], VolumeRule.Change);
+    private static readonly FeatureSpec MirrorBodiesSpec = new("feature_mirror", ["MirrorSolid"], VolumeRule.Change);
 
     /// <summary>SWMCP_EXPERIMENTAL=1 enables API paths that are not verified yet (the Hole Wizard tapped hole).</summary>
     internal static bool Experimental =>
@@ -1117,6 +1123,17 @@ public sealed partial class PartFeatureService(SwSession session)
             var d = (IModelDoc2)ctx.Part();
             if (q.Plane is null) throw SwException.InvalidArgument("'plane' is required: a plane {name:'right'} or a planar face {at:[x,y,z]}.");
             NoOpenSketch(d);
+            bool hasFeatures = q.Features is { Count: > 0 };
+            bool hasBodies = q.Bodies is { Count: > 0 };
+            if (hasFeatures && hasBodies)
+                throw SwException.InvalidArgument("Pass features or bodies, not both.", "Call feature_mirror once for features and once for bodies.");
+            if (!hasFeatures && !hasBodies)
+                throw SwException.InvalidArgument("'features' or 'bodies' must name at least one item, e.g. features:[\"Cut-Extrude1\"] or bodies:[{id:'B2'}].",
+                    "feature_list shows feature names; body_list shows body ids and names.");
+            if (hasFeatures && q.Merge)
+                throw SwException.InvalidArgument("'merge' applies to bodies only.", "Remove merge, or mirror bodies instead of features.");
+            if (hasBodies) return MirrorBodies(ctx, d, q);
+
             var seeds = Seeds(d, q.Features, "features");
             var planeRef = EntityResolver.Resolve(ctx, d, q.Plane, "plane", EntityKind.Plane, EntityKind.Face);
             var (q0, m) = PlaneOf(planeRef);
@@ -1145,6 +1162,201 @@ public sealed partial class PartFeatureService(SwSession session)
             Rename(ctx, o.Main, q.Name);
             return FeatureVerifier.Result(ctx, d, o, resolved: [planeRef.Info("plane")]);
         }, RunOptions.Write(q.Doc), ct);
+
+    // ------------------------------------------------------------------ mirror bodies
+
+    /// <summary>
+    /// Mirrors bodies with IFeatureManager.InsertMirrorFeature2(mirrorBody=true): the bodies are preselected with mark 256
+    /// and the plane/planar face with mark 2. Without merge new bodies appear (one per seed); with merge the copies fuse
+    /// with the bodies they touch or overlap (SOLIDWORKS returns no feature when a selected body's mirror touches nothing).
+    /// Surface bodies mirror into new surface bodies; merge applies to solids only.
+    /// </summary>
+    private static FeatureResult MirrorBodies(SwContext ctx, IModelDoc2 d, MirrorRequest q)
+    {
+        var part = (IPartDoc)d;
+        var targets = BodyKit.ResolveBodies(ctx, d, q.Bodies, "bodies", BodyKind.Any);
+        if (q.Merge && targets.Any(t => ((IBody2)t.Obj).GetType() != (int)swBodyType_e.swSolidBody))
+            throw SwException.InvalidArgument("'merge' applies to solid bodies only.", "Set merge:false to mirror surface bodies, or list only solid bodies.");
+        var planeRef = EntityResolver.Resolve(ctx, d, q.Plane, "plane", EntityKind.Plane, EntityKind.Face);
+        var (q0, m) = PlaneOf(planeRef);
+        var n = m.Normalized();
+        var reflect = Rigid.Reflect(q0, n);
+        var seeds = targets.Select(t => BodyKit.Geom(ctx, d, (IBody2)t.Obj, withVertices: true)).ToList();
+        var seedSigs = seeds.Select(g => Signatures(g.Body.Faces(), out _)).ToList();
+        var beforeBodies = BodyKit.AllGeoms(ctx, part, d);
+
+        using var prefs = ctx.SystemPrefs();
+        prefs.Toggle(SystemPrefIds.ShowErrorsEveryRebuild, false);
+        var before = Snapshot.Take(d);
+        d.ClearSelection2(true);
+        BodyKit.SelectAll(d, targets, 256);
+        if (!planeRef.Select(d, true, 2)) throw new SwException(ErrorCodes.FeatureFailed, $"Could not select {planeRef.Label} as the mirror plane.");
+        object? api = d.FeatureManager.InsertMirrorFeature2(true, false, q.Merge, false, 0);
+        d.ClearSelection2(true);
+
+        var o = Verify(ctx, d, before, MirrorBodiesSpec,
+            (_, after, checks) => MirrorBodiesIntent(ctx, part, d, seeds, seedSigs, beforeBodies, before, after, q.Merge, reflect, q0, n, checks),
+            q.KeepOnFailure, api, q.Merge
+                ? "merge=true needs every mirrored solid body to touch or overlap a body; use merge=false for separate copies."
+                : "Check the bodies (body_list) and that the mirror plane is a plane or planar face.");
+        Rename(ctx, o.Main, q.Name);
+        var resolved = targets.Select(t => t.Info("bodies")).Append(planeRef.Info("plane")).ToList();
+        return FeatureVerifier.Result(ctx, d, o, resolved: resolved);
+    }
+
+    /// <summary>Tier B for mirrored bodies: the reflected copies (or, with merge, the fused volume and extent), originals untouched.</summary>
+    private static IEnumerable<string> MirrorBodiesIntent(SwContext ctx, IPartDoc part, IModelDoc2 d, List<BodyGeom> seeds, List<List<FaceSig>> seedSigs,
+        List<BodyGeom> beforeBodies, Snapshot before, Snapshot after, bool merge, Rigid reflect, Vec3 q0, Vec3 n, List<string> checks)
+    {
+        var afterBodies = BodyKit.AllGeoms(ctx, part, d);
+        var problems = new List<string>();
+        double seedVol = seeds.Sum(s => s.Volume);
+        double seedArea = seeds.Sum(s => s.Area);
+        double dv = after.Volume - before.Volume;
+        double da = after.Area - before.Area;
+
+        if (!merge)
+        {
+            foreach (var b in beforeBodies)
+            {
+                var now = afterBodies.FirstOrDefault(a => a.Id == b.Id);
+                if (now is null) problems.Add($"{b.Label} disappeared");
+                else if (!BodyKit.SameSize(now, b) || !BodyKit.SameBox(now, b)) problems.Add($"{b.Label} changed");
+            }
+            var fresh = afterBodies.Where(a => beforeBodies.All(b => b.Id != a.Id)).ToList();
+            if (fresh.Count != seeds.Count)
+                problems.Add($"{fresh.Count} new bod{(fresh.Count == 1 ? "y" : "ies")} instead of {seeds.Count}");
+            var left = new List<BodyGeom>(fresh);
+            var pairs = new List<string>();
+            for (int i = 0; i < seeds.Count; i++)
+            {
+                var seed = seeds[i];
+                BodyGeom? hit = null;
+                var why = new List<string>();
+                foreach (var cand in left)
+                {
+                    if (Mirrors(seed, seedSigs[i], cand, reflect, n, out string? reason)) { hit = cand; break; }
+                    if (reason is not null) why.Add($"{cand.Label}: {reason}");
+                }
+                if (hit is null)
+                {
+                    problems.Add($"no mirrored copy of {seed.Label} among the new bodies ({(why.Count > 0 ? string.Join("; ", why.Take(2)) : "none found")})");
+                    continue;
+                }
+                left.Remove(hit);
+                pairs.Add($"{seed.Label} -> {hit.Label}");
+            }
+            if (problems.Count == 0)
+            {
+                if (Math.Abs(dv - seedVol) > 1e-12 + 1e-6 * Math.Abs(seedVol))
+                    problems.Add($"volume grew by {Units.Mm3(dv)} mm³, not the mirrored bodies' {Units.Mm3(seedVol)} mm³");
+                if (Math.Abs(da - seedArea) > 1e-12 + 1e-6 * Math.Abs(seedArea))
+                    problems.Add($"area grew by {Units.Mm2(da)} mm², not the mirrored bodies' {Units.Mm2(seedArea)} mm²");
+            }
+            if (problems.Count > 0) return problems.Take(4);
+            checks.Add($"{seeds.Count} bod{(seeds.Count == 1 ? "y" : "ies")} mirrored, reflected about [{Dir(n)}] through [{Pt(q0)}]: " +
+                       $"{string.Join("; ", pairs.Take(4))}{(pairs.Count > 4 ? $"; and {pairs.Count - 4} more" : "")}; " +
+                       $"volume +{Units.Mm3(dv)} mm³");
+            return [];
+        }
+
+        // merge: the mirrored solids fuse with the bodies they touch or overlap; no separate copies remain.
+        if (!(dv > 1e-13)) problems.Add("merge=true added no material (the mirrored bodies lie inside the originals); use merge=false for separate copies");
+        if (dv > seedVol + 1e-12 + 1e-6 * Math.Abs(seedVol))
+            problems.Add($"merged volume grew by {Units.Mm3(dv)} mm³, more than the mirrored bodies' {Units.Mm3(seedVol)} mm³");
+        if (after.SolidBodies > before.SolidBodies)
+            problems.Add($"{after.SolidBodies - before.SolidBodies} new solid bod{(after.SolidBodies - before.SolidBodies == 1 ? "y" : "ies")} appeared, expected the copies to merge");
+        foreach (var seed in seeds)
+        {
+            var pts = seed.Vertices.Count > 0 ? MoveMath.Sample(seed.Vertices, 24) : [];
+            pts.Add(seed.Center);
+            var wanted = pts.Select(reflect.Pt).ToList();
+            bool inside = afterBodies.Any(a => a.Solid && a.Volume + 1e-12 >= seed.Volume && wanted.All(p => InBox(a.Box, p, BodyKit.PosTol)));
+            if (!inside) problems.Add($"the reflection of {seed.Label} is not inside any resulting body");
+        }
+        if (AxisAligned(n) && before.Box is { Length: 6 } bb && after.Box is { Length: 6 } ab)
+        {
+            var boxes = new List<double[]> { bb };
+            boxes.AddRange(seeds.Select(s => ReflectedBox(s.Box, reflect)));
+            var want = UnionBox(boxes);
+            if (!BoxNear(ab, want)) problems.Add($"bounding box [{string.Join(", ", ab.Select(v => Units.Mm(v).ToString("F3")))}] mm is not the bodies' and mirrors' union");
+        }
+        if (problems.Count > 0) return problems.Take(4);
+        checks.Add($"{seeds.Count} bod{(seeds.Count == 1 ? "y" : "ies")} mirrored and merged, reflected about [{Dir(n)}] through [{Pt(q0)}]: " +
+                   $"volume +{Units.Mm3(dv)} mm³, bodies {before.Bodies} -> {after.Bodies}");
+        return [];
+    }
+
+    private static bool Mirrors(BodyGeom seed, List<FaceSig> seedSigs, BodyGeom cand, Rigid reflect, Vec3 n, out string? why)
+    {
+        why = null;
+        if (seed.Solid != cand.Solid) { why = "it is not the same body type"; return false; }
+        if (!BodyKit.SameSize(seed, cand)) { why = $"volume/area {Units.Mm3(cand.Volume)} mm³ / {Units.Mm2(cand.Area)} mm² differ"; return false; }
+        var wantCenter = reflect.Pt(seed.Center);
+        if (cand.Center.DistanceTo(wantCenter) > BodyKit.CenterTol)
+        {
+            why = $"center of mass at [{Pt(cand.Center)}] mm, not at the reflected [{Pt(wantCenter)}] mm";
+            return false;
+        }
+        var sv = seed.Vertices;
+        var cv = cand.Vertices;
+        if (sv.Count > 0)
+        {
+            if (cv.Count != sv.Count) { why = $"{cv.Count} vertices, not {sv.Count}"; return false; }
+            if (!MoveMath.AllNear(MoveMath.Sample(sv, 24).Select(reflect.Pt), cv, BodyKit.VertexTol))
+            {
+                why = "its vertices are not the reflections of the seed's";
+                return false;
+            }
+        }
+        if (seedSigs.Count > 0)
+        {
+            var (matched, total) = Score(seedSigs, Signatures(cand.Body.Faces(), out _), [reflect]);
+            if (matched < total) { why = $"{total - matched} of {total} surface(s) are not the seed's reflected"; return false; }
+        }
+        if (AxisAligned(n) && seed.Box.Length == 6 && cand.Box.Length == 6 && !BoxNear(cand.Box, ReflectedBox(seed.Box, reflect)))
+        {
+            why = "its bounding box is not the reflected box";
+            return false;
+        }
+        return true;
+    }
+
+    private static bool AxisAligned(Vec3 n) =>
+        (Math.Abs(Math.Abs(n.X) - 1) < 1e-9 && Math.Abs(n.Y) < 1e-9 && Math.Abs(n.Z) < 1e-9) ||
+        (Math.Abs(Math.Abs(n.Y) - 1) < 1e-9 && Math.Abs(n.X) < 1e-9 && Math.Abs(n.Z) < 1e-9) ||
+        (Math.Abs(Math.Abs(n.Z) - 1) < 1e-9 && Math.Abs(n.X) < 1e-9 && Math.Abs(n.Y) < 1e-9);
+
+    /// <summary>The box of the reflected box corners (exact for an axis-aligned mirror plane, an over-estimate otherwise).</summary>
+    private static double[] ReflectedBox(double[] box, Rigid reflect)
+    {
+        double[] min = [double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity];
+        double[] max = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
+        for (int i = 0; i < 8; i++)
+        {
+            var p = reflect.Pt(new Vec3(i % 2 == 0 ? box[0] : box[3], i / 2 % 2 == 0 ? box[1] : box[4], i / 4 == 0 ? box[2] : box[5]));
+            double[] a = [p.X, p.Y, p.Z];
+            for (int k = 0; k < 3; k++) { min[k] = Math.Min(min[k], a[k]); max[k] = Math.Max(max[k], a[k]); }
+        }
+        return [min[0], min[1], min[2], max[0], max[1], max[2]];
+    }
+
+    private static double[] UnionBox(IReadOnlyList<double[]> boxes)
+    {
+        double[] r = [.. boxes[0]];
+        foreach (var b in boxes.Skip(1))
+        {
+            for (int k = 0; k < 3; k++) { r[k] = Math.Min(r[k], b[k]); r[k + 3] = Math.Max(r[k + 3], b[k + 3]); }
+        }
+        return r;
+    }
+
+    private static bool BoxNear(double[] a, double[] b) =>
+        a.Length >= 6 && b.Length >= 6 && Enumerable.Range(0, 6).All(i => Math.Abs(a[i] - b[i]) <= BodyKit.PosTol);
+
+    private static bool InBox(double[] box, Vec3 p, double tol) =>
+        box.Length >= 6 && p.X >= box[0] - tol && p.Y >= box[1] - tol && p.Z >= box[2] - tol &&
+        p.X <= box[3] + tol && p.Y <= box[4] + tol && p.Z <= box[5] + tol;
 
     // ================================================================== shared helpers
 

@@ -203,7 +203,7 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 | Hole Wizard | `HoleWizard5(GenericType, Standard, FastenerType, Size, EndType, Dia, Depth, Length, V1..V12, ThreadClass, RevDir, FeatScope, AutoSelect, AsmScope, AutoSelComp, PropagateToParts)` (27) | Select the **face at the hole center** (the hole is placed exactly at the pick point). Pick with `SelectByRay` along the face normal: `SelectByID2` with coordinates picks through the screen and its pick point is rounded to a pixel (0.1–0.15 mm off, VERIFIED). **Through all = `swEndCondThroughAllBoth` (9)**: with `swEndCondThroughAll` (1) `HoleWizard5` returns nothing whatever the depth (VERIFIED). Clearance (screw clearances fastener types), counterbore and countersink VERIFIED live by their faces. Simple drill: `(2 hole, 1 ANSI metric, 39 drill sizes, "Ø6.0", 0 blind, 0.006, 0.010, -1, -1×12, "", false, true, true, true, true, false)`. **Every unused value must be −1; zeros gave a Ø25.4 hole with drill angle 0.** Tapped (4, 1, 43, `"M6x1.0"`) with all −1 gave a Ø50.8 hole. Dia 0.005, depth 0.012, V1 0.01, V2 0.005, V3 0.012 gave a Ø5 drill plus a Ø6 × 5 section: semantics unclear, always verify the faces. `Ø` = `Ø`; feature names contain it. |
 | Linear pattern | `FeatureLinearPattern5(n1, s1, n2, s2, flip1, flip2, "", "", geomPattern, vary, hasOff1, hasOff2, ctrlNum1, ctrlNum2, fromCentroid1, fromCentroid2, revOff1, revOff2, off1, off2, d2SeedOnly, syncSub)` (22) | Direction edge or axis on mark **1** (dir2 on mark 2), features on mark **4**. The count includes the seed. For an edge parallel to Z the instance went toward −Z, so check and flip. ΔV per instance exact. |
 | Circular pattern | `FeatureCircularPattern5(n, totalRad, flip, "", geom, equalSpacing, vary, sync, dir2, symmetric, n2, s2, "", eq2)` (14) | Axis on mark **1**, features on mark **4**. VERIFIED. |
-| Mirror | `InsertMirrorFeature2(mirrorBody=false, geom=false, merge=false, knit=false, 0)` | Feature on mark **1**, plane on mark **2**. VERIFIED (volume and symmetric center of mass). |
+| Mirror | `InsertMirrorFeature2(mirrorBody=false, geom=false, merge=false, knit=false, 0)` | Features on mark **1**, plane on mark **2**. VERIFIED (volume and symmetric center of mass). Bodies (mark 256, `mirrorBody=true`) are in §6. |
 | Delete | `IModelDocExtension.DeleteSelection2(opt)` with opt 0 = feature only, 1 = + children (dependent features), 2 = + absorbed (for example the sketch) | VERIFIED. |
 | Suppress | `IFeature.SetSuppression2(swSuppressFeature = 0 / swUnSuppressFeature = 1, swThisConfiguration = 1, null)` | Per configuration. |
 | Rebuild state | `IFeature.GetErrorCode2(out bool isWarning)` gives 0 = OK. `GetTypeName2()` returns types like `ProfileFeature`, `3DProfileFeature`, `Extrusion`/`ICE` (API extrudes show `ICE`), `Cut`, `Revolution`, `Sweep`, `Blend` (loft), `Fillet`, `Chamfer`, `Shell`, `HoleWzd`, `LPattern`, `CirPattern`, `MirrorPattern`, `RefPlane`, `RefAxis`, `RefPoint`, `Helix`, `ExtruRefSurface`, `SheetMetal`, `SMBaseFlange`, `FlatPattern`, `WeldmentFeature`, `MateGroup`, `MateCoincident`, `MateDistanceDim`. | **A failed call still uses up the feature name**: always read `IFeature.Name`. |
@@ -261,6 +261,17 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 ## 6. Bodies and surfaces
 - **Body names** come from `IBody2.Name`, which is the name of the last feature that modified the body. List with
   `IPartDoc.GetBodies2(0 solid / 1 sheet, visibleOnly)`.
+- **Mirror bodies** (VERIFIED 2027-01-01). `IFeatureManager.InsertMirrorFeature2(mirrorBody: true, geometryPattern: false,
+  merge, knit: false, 0)` with every body on mark **256** (`SelectByID2(body.Name, "SOLIDBODY" | "SURFACEBODY", …,
+  mark 256)` or `IBody2.Select2`) and the plane or planar face on mark **2**. It creates a `MirrorSolid` feature
+  (`Mirror1`). `merge=false`: one new body per seed, originals unchanged; one seed names its body `Mirror1`, several name
+  them `Mirror1[1..n]`; solid and surface bodies both mirror, with the same volume/area and reflected center, box,
+  vertices and faces. `merge=true` (solids): touching or overlapping copies fuse with the bodies they touch (a 30×20×10
+  block at x 0..30 about Right → one 60×20×10 body, +6000 mm³; a block at x −10..30 → one 60×20×10 body, +4000 mm³).
+  If any selected solid's mirror touches nothing, SOLIDWORKS returns **no feature** (even when another seed would
+  merge). A solid symmetric about the plane with merge=true returns a 0-face `MirrorSolid` that adds no material (the
+  original body takes the feature's name until the feature is deleted); roll it back. Surface bodies ignore `merge`
+  (copies are separate) and `knit=false` leaves them unknit.
 - **Move/copy** (VERIFIED). Body selected (`SOLIDBODY`, mark 1), then
   `InsertMoveCopyBody2(tx, ty, tz, tdist, rpx, rpy, rpz, rax, ray, raz, copy, numCopies)` (12 args).
 - **Delete body** (VERIFIED). `InsertDeleteBody2(keepBodies=false)` with the body selected.

@@ -12,7 +12,7 @@ is written in C# against SolidWorks' official COM API.
 > **Unofficial.** This project is not affiliated with, endorsed by or supported by Dassault Systèmes. SOLIDWORKS is a
 > trademark of Dassault Systèmes SolidWorks Corporation.
 
-> **Status: 0.1.3.** Every tool passes the offline contract tests and the live tests against a real
+> **Status: 0.1.4.** Every tool passes the offline contract tests and the live tests against a real
 > SOLIDWORKS 2025 ([live status](#live-test-status), [known issues](#known-issues)). Other SOLIDWORKS versions are
 > untested; please report what you find.
 
@@ -105,7 +105,7 @@ the server.
 | documents (10) | `doc_new` (part, assembly, drawing), `doc_open` (also imports STEP/IGES/Parasolid/STL), `doc_save`, `doc_close`, `doc_activate`, `doc_list`, `doc_rebuild`, `doc_undo`, `doc_units_set`, `doc_pack` (Pack and Go) |
 | inspect (15) | `model_info`, `feature_list`, `face_list`, `edge_list`, `vertex_list`, `body_list`, `model_measure`, `model_mass`, `model_section` (section properties), `model_check` (also draft, undercut and wall thickness), `model_review` (health report), `model_compare` (two revisions), `model_cost` (Costing estimate), `model_cut_list` (weldment and sheet-metal cut lists), `view_screenshot` |
 | sketch (18) | `sketch_start`, `sketch_add` (lines, arcs, circles, rectangles, slots, polygons, ellipses, splines, points, text), `sketch_import` (DXF/DWG), `sketch_finish`, `sketch_edit`, `sketch_info`, dimensions, relations, trim, extend, offset, fillet, chamfer, pattern, mirror, convert, construction, delete |
-| features (30) | extrude, revolve, sweep, loft, fillets (constant, variable, face, full round), chamfer, shell, Hole Wizard holes, draft, rib, helix, cosmetic and modelled threads, split lines, linear/circular/curve-driven/fill patterns, mirror; feature info, delete, suppress, rename, rollback; dimension list/set, tolerances and fits; wrap, dome, indent; mold core and cavity (`mold_split`); feature recognition on imported bodies (`feature_recognize`) |
+| features (30) | extrude, revolve, sweep, loft, fillets (constant, variable, face, full round), chamfer, shell, Hole Wizard holes, draft, rib, helix, cosmetic and modelled threads, split lines, linear/circular/curve-driven/fill patterns, mirror (features, or solid/surface bodies; optional merge of touching solid copies); feature info, delete, suppress, rename, rollback; dimension list/set, tolerances and fits; wrap, dome, indent; mold core and cavity (`mold_split`); feature recognition on imported bodies (`feature_recognize`) |
 | reference (5) | `ref_plane`, `ref_axis`, `ref_point`, `ref_coordsys`, `ref_curve` (projected, composite, XYZ curves) |
 | bodies (15) | move/copy, delete, combine, split; direct face edits (`face_edit`: delete and heal, offset, move); surfaces: extrude, revolve, planar, offset, knit, thicken, fill, trim/extend/untrim; bodies saved as parts (with an assembly), derived and mirrored parts |
 | sheetmetal (7) | base flange, edge flange, miter flange (around corners, closed trays), hem (closed, open, teardrop, rolled), sketched bend, flatten, flat-pattern DXF/DWG |
@@ -119,13 +119,13 @@ the server.
 
 ### Live test status
 Every area has live tests that drive a real SOLIDWORKS (2025 SP5 since 0.1.1; earlier releases ran on 2025 SP1.2) and check the result against an exact answer
-(volumes, positions, angles, file headers, restored system options). All 427 pass:
+(volumes, positions, angles, file headers, restored system options). All 434 pass:
 
 | Area | Live tests |
 |---|---|
 | Core: session, documents, inspection, sketch, extrude, fillet, screenshots, dialogs | 17 |
 | Sketch editing | 57 |
-| Part features (revolve, chamfer, shell, Hole Wizard, patterns, mirror) | 33 |
+| Part features (revolve, chamfer, shell, Hole Wizard, patterns, mirror of features and bodies) | 40 |
 | Feature management, dimensions and tolerances, rebuild, undo | 25 |
 | Reference geometry and measurement (also section properties, cost estimates, design review, revision compare) | 43 |
 | Materials (also custom ones), properties, equations, configurations, appearance | 15 |

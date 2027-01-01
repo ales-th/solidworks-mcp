@@ -323,7 +323,7 @@ rarer feature types.
 | T5.8 | Variable (dimension-driven) patterns | `swFmDimPattern` with per-instance dimension values | Each instance's size measured | 12 | P2 | ⬜ |
 | T5.9 | Chain patterns | `swFmLocalChainPattern` along a closed path | Instances evenly along the chain, link to link | 12 | P2 | ⬜ |
 | T5.10 | Pattern options | Skip instances, vary sketch, pattern bodies instead of features, instances to vary | Skipped instances absent; body patterns add whole bodies | 8 | P1 | ⬜ |
-| T5.11 | Mirror bodies and faces | `InsertMirrorFeature2` with bodies | The mirrored body's volume and box reflected | 4 | P1 | ⬜ |
+| T5.11 | Mirror bodies and faces | `InsertMirrorFeature2` with bodies (done 0.1.4, merge option) and faces (open) | The mirrored body's volume and box reflected; mirrored faces become reflected surface faces | 4 | P1 | 🟡 |
 | T5.12 | Advanced holes | `AdvancedHole2`: near- and far-side counterbores and countersinks, stacked elements | Each element's diameter and depth measured | 16 | P2 | ⬜ |
 | T5.13 | More Hole Wizard types and ends | Slot holes, pipe taps, legacy holes, up-to-surface and up-to-next ends, holes on curved faces, positions by a sketch with dimensions | Slot length and width measured; hole ends coincident with the target | 16 | P2 | ⬜ |
 | T5.14 | More thread standards | Inch UNC/UNF, pipe NPT/BSP, trapezoidal, left-hand, in `feature_thread` and Hole Wizard | Pitch and major diameter measured against the standard | 12 | P1 | ⬜ |

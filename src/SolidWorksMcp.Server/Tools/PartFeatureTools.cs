@@ -201,20 +201,25 @@ public sealed class PartFeatureTools(SwSession session)
             DirectionRef = directionRef, StaggerDeg = staggerDeg, Name = name, KeepOnFailure = keepOnFailure,
         }, cancellationToken), progress, "feature_pattern_fill");
 
-    [McpServerTool(Name = "feature_mirror", Title = "Mirror features", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
-    [Description("Mirror features about a plane or a planar face. Verified: a MirrorPattern feature without errors, the volume or faces " +
-                 "changed, and the new faces are the reflections of the seed's faces; otherwise rolled back.")]
+    [McpServerTool(Name = "feature_mirror", Title = "Mirror features or bodies", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Mirror features or bodies about a plane or a planar face. Pass exactly one of features (names, e.g. [\"Cut-Extrude1\"]) or " +
+                 "bodies (by id, name or a point on a face); merge:true fuses mirrored solid bodies with the bodies they touch or overlap " +
+                 "(default false: separate copies; surfaces always copy separately). Verified: a MirrorPattern (features) or MirrorSolid " +
+                 "(bodies) feature without errors; feature faces are the seeds' reflections, or every new body is the reflected copy " +
+                 "(center, volume, area, vertices, faces, box); the checks name the mirrored bodies and their ids; else rolled back.")]
     public Task<string> FeatureMirror(
         IProgress<ProgressNotificationValue> progress,
-        [Description(FeaturesDesc)] string[] features,
         [Description("Mirror plane: {name:'right'}, a plane's name, or a planar face {at:[x,y,z]}.")] EntityRef plane,
+        [Description("Features to mirror, by name (feature_list), e.g. [\"Cut-Extrude1\"]. Pass features or bodies, not both.")] string[]? features = null,
+        [Description("Bodies to mirror, e.g. [{id:'B2'}] (body_list), [{name:'Boss-Extrude1'}], or [{at:[x,y,z]}] on a face. Pass features or bodies, not both.")] EntityRef[]? bodies = null,
+        [Description("Bodies only: merge mirrored solid bodies with the bodies they touch or overlap (default false: separate copies).")] bool merge = false,
         [Description(NameDesc)] string? name = null,
         [Description(KeepDesc)] bool keepOnFailure = false,
         [Description(DocDesc)] string? doc = null,
         CancellationToken cancellationToken = default) =>
         Output.Json(_svc.MirrorAsync(new MirrorRequest
         {
-            Doc = doc, Features = features, Plane = plane, Name = name, KeepOnFailure = keepOnFailure,
+            Doc = doc, Features = features, Bodies = bodies, Plane = plane, Merge = merge, Name = name, KeepOnFailure = keepOnFailure,
         }, cancellationToken), progress, "feature_mirror");
 
     [McpServerTool(Name = "feature_deform", Title = "Wrap, dome, indent", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]

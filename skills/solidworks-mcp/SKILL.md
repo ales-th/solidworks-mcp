@@ -73,6 +73,11 @@ view_screenshot
 - Sketch with model points, or with sketch points inside the returned `faceBoundsMm`.
 - A cut defaults to `direction:"auto"`, which goes into the material: `feature_extrude {cut:true, end:"through_all"}`.
 
+**Mirroring.** `feature_mirror {features:["Cut-Extrude1"], plane:{name:"right"}}` mirrors features. Mirror whole bodies
+with `feature_mirror {bodies:[{id:"B2"}], plane:{name:"right"}}` (solid or surface bodies; separate copies, originals
+stay); add `merge:true` to fuse mirrored solids with bodies they touch or overlap (every mirrored solid must touch, and
+surfaces can't merge). The checks name the new bodies; for a new mirrored part file use `part_derive {kind:"mirror"}`.
+
 **Changing a user's part.**
 1. `doc_list` to find the document.
 2. Ask the user, then `doc_activate {doc:"D2", allowEdit:true}`.

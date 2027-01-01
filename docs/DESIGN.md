@@ -462,7 +462,7 @@ Every kind also takes `construction` and `label`.
 | `feature_shell` | Faces to remove, thickness, outward. | ⏳ M1 |
 | `feature_hole` | Hole Wizard: clearance (with fit), drill, tapped (⚠, falls back to a cosmetic thread), counterbore, countersink. Standard plus size ("M5"). Points in model coordinates; the end blind or through. Verified diameter, depth and instance count. | ⏳ M1 |
 | `feature_pattern_linear` / `feature_pattern_circular` | Model direction plus spacing and count, or an axis (a cylindrical face works) plus count and angle. Instance positions verified. | ⏳ M1 |
-| `feature_mirror` | Features or bodies about a plane or planar face. | ⏳ M1 |
+| `feature_mirror` | Features or bodies (solid and surface; solid copies may merge where they touch) about a plane or planar face. | ⏳ M1 |
 | `feature_sweep`, `feature_loft`, `feature_helix`, `feature_draft`, `feature_rib` | Advanced features. | ⏳ M2 |
 | `feature_info` | Type-specific definition (end condition, depth, hole size, pattern counts) plus dimension names. | ⏳ M1 |
 | `feature_edit` | The top definition edits through `ModifyDefinition`: extrude depth and end, hole size, fillet radius, pattern count. | ⏳ M2 |

@@ -15,6 +15,7 @@ TestResults/
 *.swp~
 ~$*
 scratch/
+experiments/
 tests/**/output/
 
 ## SolidWorks interop assemblies must never be committed (they come from the local install)

@@ -685,4 +685,237 @@ public class PartFeatureLiveTests(LiveFixture fx) : LiveTest(fx)
         Assert.Equal(before, await FeatureCountAsync(doc));
         Assert.Equal(vol, (await Ins.ModelInfoAsync(doc)).VolumeMm3!.Value, V);
     }
+
+    // ------------------------------------------------------------------ mirror bodies
+
+    /// <summary>Two disjoint solid bodies off the Right plane: 30 x 20 x 10 at x 10..40 and 10 x 15 x 5 at x 50..60.</summary>
+    private async Task<string> TwoBodiesAsync(string name)
+    {
+        string doc = await NewPartAsync(name);
+        await Sk.StartAsync(doc, new EntityRef { Name = "front" }, false);
+        await Sk.AddAsync(doc, [new SketchEntity { Kind = "rectangle", Corners = [[10, 0], [40, 20]] }]);
+        var a = await Fs.ExtrudeAsync(new ExtrudeRequest { Doc = doc, DepthMm = 10 });
+        Assert.Equal(6000, a.Verified.VolumeDeltaMm3, V);
+        await Sk.StartAsync(doc, new EntityRef { Name = "front" }, false);
+        await Sk.AddAsync(doc, [new SketchEntity { Kind = "rectangle", Corners = [[50, 10], [60, 25]] }]);
+        var b = await Fs.ExtrudeAsync(new ExtrudeRequest { Doc = doc, DepthMm = 5, Merge = false });
+        Assert.Equal(750, b.Verified.VolumeDeltaMm3, V);
+        return doc;
+    }
+
+    [Fact]
+    public async Task Mirror_bodies_makes_reflected_copies_and_reports_them()
+    {
+        string doc = await TwoBodiesAsync("mirror_bodies");
+        var r = await Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc,
+            Bodies = [new EntityRef { At = [10, 10, 5] }, new EntityRef { Name = "Boss-Extrude2" }],
+            Plane = new EntityRef { Name = "right" },
+        });
+        Assert.Equal("MirrorSolid", r.Feature.Type);
+        Assert.Equal(6750, r.Verified.VolumeDeltaMm3, V);
+        Assert.Equal(2, r.Verified.BodyCountDelta);
+        Assert.Equal(4, r.Model.Bodies);
+        Assert.Equal(13500, r.Model.VolumeMm3, V);
+        AssertBox(r.Model.Box, [-60, 0, 0], [60, 25, 10]);
+        Assert.Contains(r.Verified.Checks!, c => c.Contains("reflected about") && c.Contains("2 bodies mirrored"));
+        Assert.Contains(r.Verified.Checks!, c => c.Contains("volume +6750"));
+        Assert.Contains(r.Resolved!, x => x.Type == "body");
+        Assert.Contains(r.Resolved!, x => x.Type == "plane");
+        var all = await new MeasureService(S).BodyListAsync(doc);
+        Assert.Equal(4, all.Total);
+        // Originals stay untouched on +x; the two reflected copies are on -x with reflected volumes and boxes.
+        Assert.Equal(2, all.Bodies.Count(b => b.Box!.Min[0] > 0));
+        var mirrored = all.Bodies.Where(b => b.Box!.Max[0] < 0).ToList();
+        Assert.Equal(2, mirrored.Count);
+        Assert.Contains(mirrored, b => Math.Abs(b.VolumeMm3!.Value - 6000) < V &&
+                                       Math.Abs(b.Box!.Min[0] + 40) < 0.01 && Math.Abs(b.Box!.Max[0] + 10) < 0.01 &&
+                                       Math.Abs(b.Box!.Min[1]) < 0.01 && Math.Abs(b.Box!.Max[1] - 20) < 0.01 &&
+                                       Math.Abs(b.Box!.Max[2] - 10) < 0.01);
+        Assert.Contains(mirrored, b => Math.Abs(b.VolumeMm3!.Value - 750) < V &&
+                                       Math.Abs(b.Box!.Min[0] + 60) < 0.01 && Math.Abs(b.Box!.Max[0] + 50) < 0.01 &&
+                                       Math.Abs(b.Box!.Min[1] - 10) < 0.01 && Math.Abs(b.Box!.Max[1] - 25) < 0.01 &&
+                                       Math.Abs(b.Box!.Max[2] - 5) < 0.01);
+    }
+
+    [Fact]
+    public async Task Mirror_bodies_about_a_planar_face_reflects_an_asymmetric_shape()
+    {
+        string doc = await NewPartAsync("mirror_bodies_face");
+        await Sk.StartAsync(doc, new EntityRef { Name = "front" }, false);
+        await Sk.AddAsync(doc, [new SketchEntity { Kind = "polyline", Points = [[10, 0], [40, 0], [40, 10], [20, 10], [20, 30], [10, 30]], Closed = true }]);
+        var b = await Fs.ExtrudeAsync(new ExtrudeRequest { Doc = doc, DepthMm = 10 });
+        Assert.Equal(5000, b.Verified.VolumeDeltaMm3, V);
+        // Mirror about the body's +x face (x = 40): the copy lands at x 40..70, touching the original.
+        var r = await Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc, Bodies = [new EntityRef { Name = "Boss-Extrude1" }], Plane = new EntityRef { Type = "face", At = [40, 5, 5] },
+        });
+        Assert.Equal("MirrorSolid", r.Feature.Type);
+        Assert.Equal(5000, r.Verified.VolumeDeltaMm3, V);
+        Assert.Equal(2, r.Model.Bodies);
+        Assert.Equal(10000, r.Model.VolumeMm3, V);
+        AssertBox(r.Model.Box, [10, 0, 0], [70, 30, 10]);
+        Assert.Contains(r.Verified.Checks!, c => c.Contains("mirrored"));
+        // The mirrored L is handed the other way: its tall bar is at x 60..70.
+        var all = await new MeasureService(S).BodyListAsync(doc);
+        Assert.Contains(all.Bodies, b2 => Math.Abs(b2.Box!.Min[0] - 40) < 0.01 && Math.Abs(b2.Box!.Max[0] - 70) < 0.01 && b2.Faces == 8);
+        Assert.Contains(all.Bodies, b2 => Math.Abs(b2.Box!.Min[0] - 10) < 0.01 && Math.Abs(b2.Box!.Max[0] - 40) < 0.01 && b2.Faces == 8);
+    }
+
+    [Fact]
+    public async Task Mirror_bodies_with_merge_fuses_touching_and_overlapping_copies()
+    {
+        string doc = await NewPartAsync("mirror_merge_touch");
+        await Sk.StartAsync(doc, new EntityRef { Name = "front" }, false);
+        await Sk.AddAsync(doc, [new SketchEntity { Kind = "rectangle", Corners = [[0, 0], [30, 20]] }]);
+        var e0 = await Fs.ExtrudeAsync(new ExtrudeRequest { Doc = doc, DepthMm = 10 });
+        Assert.Equal(6000, e0.Verified.VolumeDeltaMm3, V);
+        AssertBox(e0.Model.Box, [0, 0, 0], [30, 20, 10]);
+        var r = await Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc, Bodies = [new EntityRef { Name = "Boss-Extrude1" }], Plane = new EntityRef { Name = "right" }, Merge = true,
+        });
+        Assert.Equal("MirrorSolid", r.Feature.Type);
+        Assert.Equal(6000, r.Verified.VolumeDeltaMm3, V);
+        Assert.Equal(1, r.Model.Bodies);
+        Assert.Equal(12000, r.Model.VolumeMm3, V);
+        AssertBox(r.Model.Box, [-30, 0, 0], [30, 20, 10]);
+        Assert.Contains(r.Verified.Checks!, c => c.Contains("merged") && c.Contains("reflected about"));
+
+        // Overlapping the plane: the union removes the shared 20 x 20 x 10 core (8 000 + 8 000 - 4 000 = 12 000 mm³).
+        string doc2 = await NewPartAsync("mirror_merge_overlap");
+        await Sk.StartAsync(doc2, new EntityRef { Name = "front" }, false);
+        await Sk.AddAsync(doc2, [new SketchEntity { Kind = "rectangle", Corners = [[-10, 0], [30, 20]] }]);
+        var e = await Fs.ExtrudeAsync(new ExtrudeRequest { Doc = doc2, DepthMm = 10 });
+        Assert.Equal(8000, e.Verified.VolumeDeltaMm3, V);
+        var r2 = await Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc2, Bodies = [new EntityRef { Name = "Boss-Extrude1" }], Plane = new EntityRef { Name = "right" }, Merge = true,
+        });
+        Assert.Equal(4000, r2.Verified.VolumeDeltaMm3, V);
+        Assert.Equal(1, r2.Model.Bodies);
+        Assert.Equal(12000, r2.Model.VolumeMm3, V);
+        AssertBox(r2.Model.Box, [-30, 0, 0], [30, 20, 10]);
+    }
+
+    [Fact]
+    public async Task Mirror_bodies_with_merge_requires_contact_and_rolls_back_a_no_op()
+    {
+        string doc = await NewPartAsync("mirror_merge_far");
+        await Sk.StartAsync(doc, new EntityRef { Name = "front" }, false);
+        await Sk.AddAsync(doc, [new SketchEntity { Kind = "rectangle", Corners = [[10, 0], [40, 20]] }]);
+        await Fs.ExtrudeAsync(new ExtrudeRequest { Doc = doc, DepthMm = 10 });
+        int before = await FeatureCountAsync(doc);
+        // The mirror about x = 0 lands at x -40..-10, touching nothing: merge=true makes SOLIDWORKS create no feature.
+        var far = await Assert.ThrowsAsync<SwException>(() => Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc, Bodies = [new EntityRef { Name = "Boss-Extrude1" }], Plane = new EntityRef { Name = "right" }, Merge = true,
+        }));
+        AssertFailedAndRolledBack(far);
+        Assert.Contains("merge", far.Hint ?? far.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before, await FeatureCountAsync(doc));
+        Assert.Equal(1, (await new MeasureService(S).BodyListAsync(doc)).Total);
+        Assert.Equal(6000, (await Ins.ModelInfoAsync(doc)).VolumeMm3!.Value, V);
+
+        // A body symmetric about the plane mirrors onto itself: merge=true adds nothing (0-face feature) and is rolled back.
+        string doc2 = await NewPartAsync("mirror_merge_same");
+        await Sk.StartAsync(doc2, new EntityRef { Name = "front" }, false);
+        await Sk.AddAsync(doc2, [new SketchEntity { Kind = "rectangle", Corners = [[-15, 0], [15, 20]] }]);
+        await Fs.ExtrudeAsync(new ExtrudeRequest { Doc = doc2, DepthMm = 10 });
+        int before2 = await FeatureCountAsync(doc2);
+        var same = await Assert.ThrowsAsync<SwException>(() => Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc2, Bodies = [new EntityRef { Name = "Boss-Extrude1" }], Plane = new EntityRef { Name = "right" }, Merge = true,
+        }));
+        AssertFailedAndRolledBack(same);
+        Assert.Equal(before2, await FeatureCountAsync(doc2));
+        var left = await new MeasureService(S).BodyListAsync(doc2);
+        Assert.Equal(1, left.Total);
+        Assert.Equal("Boss-Extrude1", left.Bodies[0].Name);
+        Assert.Equal(6000, (await Ins.ModelInfoAsync(doc2)).VolumeMm3!.Value, V);
+    }
+
+    [Fact]
+    public async Task Mirror_surface_body_copies_it_and_refuses_merge()
+    {
+        string doc = await NewPartAsync("mirror_surface");
+        await Sk.StartAsync(doc, new EntityRef { Name = "front" }, false);
+        await Sk.AddAsync(doc, [new SketchEntity { Kind = "line", From = [10, 0], To = [10, 20] }]);
+        await Sk.FinishAsync(doc);
+        var made = await new SurfaceService(S).ExtrudeAsync(new SurfaceExtrudeRequest { Doc = doc, DepthMm = 10 });
+        Assert.Equal(200, made.Verified.AreaDeltaMm2, 1e-6);
+        var r = await Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc, Bodies = [new EntityRef { Name = "Surface-Extrude1" }], Plane = new EntityRef { Name = "right" },
+        });
+        Assert.Equal("MirrorSolid", r.Feature.Type);
+        Assert.Equal(0, r.Verified.VolumeDeltaMm3, V);
+        Assert.Equal(200, r.Verified.AreaDeltaMm2, 1e-6);
+        Assert.Equal(2, r.Model.Bodies);
+        Assert.Contains(r.Verified.Checks!, c => c.Contains("reflected about") && c.Contains("1 body mirrored"));
+        var all = await new MeasureService(S).BodyListAsync(doc);
+        Assert.Equal(2, all.Surfaces);
+        Assert.Contains(all.Bodies, b => b.Type == "surface" && Math.Abs(b.Box!.Min[0] + 10) < 0.01 && Math.Abs(b.Box!.Max[0] + 10) < 0.01);
+        int before = await FeatureCountAsync(doc);
+        var merge = await Assert.ThrowsAsync<SwException>(() => Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc, Bodies = [new EntityRef { Name = "Surface-Extrude1" }], Plane = new EntityRef { Name = "right" }, Merge = true,
+        }));
+        Assert.Equal(ErrorCodes.InvalidArgument, merge.Code);
+        Assert.Equal(before, await FeatureCountAsync(doc));
+    }
+
+    [Fact]
+    public async Task Mirror_bodies_about_an_oblique_plane_reflects_center_vertices_and_faces()
+    {
+        string doc = await NewPartAsync("mirror_bodies_diagonal");
+        await Sk.StartAsync(doc, new EntityRef { Name = "front" }, false);
+        await Sk.AddAsync(doc, [new SketchEntity { Kind = "rectangle", Corners = [[10, 0], [40, 20]] }]);
+        var e = await Fs.ExtrudeAsync(new ExtrudeRequest { Doc = doc, DepthMm = 10 });
+        Assert.Equal(6000, e.Verified.VolumeDeltaMm3, V);
+        // The plane x = y through the origin: (x, y, z) -> (y, x, z).
+        var plane = await new ReferenceService(S).PlaneAsync(new RefPlaneRequest
+        {
+            Doc = doc, Kind = "three_points", Points = [[0, 0, 0], [10, 10, 0], [0, 0, 10]], Name = "Diagonal",
+        });
+        var r = await Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc, Bodies = [new EntityRef { Name = "Boss-Extrude1" }], Plane = new EntityRef { Name = plane.Feature.Name },
+        });
+        Assert.Equal("MirrorSolid", r.Feature.Type);
+        Assert.Equal(6000, r.Verified.VolumeDeltaMm3, V);
+        Assert.Equal(2, r.Model.Bodies);
+        Assert.Equal(12000, (await Ins.ModelInfoAsync(doc)).VolumeMm3!.Value, V);
+        // x 10..40, y 0..20 reflects to x 0..20, y 10..40.
+        AssertBox(r.Model.Box, [0, 0, 0], [40, 40, 10]);
+        var all = await new MeasureService(S).BodyListAsync(doc);
+        Assert.Contains(all.Bodies, b => Math.Abs(b.Box!.Min[0]) < 0.01 && Math.Abs(b.Box!.Max[0] - 20) < 0.01 &&
+                                       Math.Abs(b.Box!.Min[1] - 10) < 0.01 && Math.Abs(b.Box!.Max[1] - 40) < 0.01);
+    }
+
+    [Fact]
+    public async Task Mirror_rejects_both_kinds_no_target_and_merge_with_features()
+    {
+        string doc = await BlockAsync("mirror_args");
+        var boss = await BossAsync(doc, 0, 0);
+        int before = await FeatureCountAsync(doc);
+        var both = await Assert.ThrowsAsync<SwException>(() => Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc, Features = [boss.Feature.Name], Bodies = [new EntityRef { Name = "Boss-Extrude1" }], Plane = new EntityRef { Name = "right" },
+        }));
+        Assert.Equal(ErrorCodes.InvalidArgument, both.Code);
+        var none = await Assert.ThrowsAsync<SwException>(() => Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc, Plane = new EntityRef { Name = "right" },
+        }));
+        Assert.Equal(ErrorCodes.InvalidArgument, none.Code);
+        var mergeFeature = await Assert.ThrowsAsync<SwException>(() => Pf.MirrorAsync(new MirrorRequest
+        {
+            Doc = doc, Features = [boss.Feature.Name], Plane = new EntityRef { Name = "right" }, Merge = true,
+        }));
+        Assert.Equal(ErrorCodes.InvalidArgument, mergeFeature.Code);
+        Assert.Equal(before, await FeatureCountAsync(doc));
+    }
 }
