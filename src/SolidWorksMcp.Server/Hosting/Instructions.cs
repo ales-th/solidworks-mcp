@@ -7,8 +7,8 @@ namespace SolidWorksMcp.Server.Hosting;
 public static class Instructions
 {
     public const string Text = """
-        solidworks-mcp drives the user's running SOLIDWORKS: parts, sketches, features, inspection, screenshots (and,
-        as they ship: assemblies, drawings, export, simulation).
+        solidworks-mcp drives the user's running SOLIDWORKS: parts, sketches, features, inspection, screenshots,
+        assemblies, drawings, export and simulation.
 
         Conventions
         1. Units: mm, degrees and kg in every input and output (never meters).
@@ -23,7 +23,7 @@ public static class Instructions
            (face|edge|vertex|plane|axis|point|sketch|sketch_segment|sketch_point|feature|body|component|origin;
            usually inferred), component (assemblies: 'at' is then in that part's coordinates), sketch (the
            owner of a sketch segment or point; default the open sketch). No selection carries over between calls.
-        5. Documents: tools act on the session's target document (set by doc_new or doc_activate) or on 'doc'.
+        5. Documents: tools act on the session's target document (set by doc_new, doc_open or doc_activate) or on 'doc'.
            You may change only documents you created. To change a document the user already had open, ask the
            user, then call doc_activate {doc, allowEdit:true} (a backup copy is made). Never close, discard or
            overwrite the user's files unless they asked.

@@ -1,9 +1,17 @@
 # SOLIDWORKS API notes (verified live)
 
-These notes come from live testing on **SOLIDWORKS Premium 2025 SP5 (revision 33.5.0, Simulation 33.5.0.53)** since 0.1.1 and 2025 SP1.2 (revision 33.1.2) before it, on Windows 11. Each item is
-marked:
+These notes come from live testing on **SOLIDWORKS Premium 2025 SP5 (revision 33.5.0, Simulation 33.5.0.53)** since
+0.1.1, and earlier on 2025 SP1.2 (revision 33.1.2), on Windows 11. Other SOLIDWORKS versions are untested. The repository
+is at 0.1.4 (164 tools in 15 toolsets), a .NET 11 project (`net11.0-windows`, SDK 11.0.100 in `global.json`) on Windows
+10/11 x64. Each item is marked:
 - **VERIFIED**: the effect was confirmed by geometry, such as a volume, bounding box, face count, file header or screenshot.
 - **UNRESOLVED**: still failing after the attempts listed.
+- **Untested** / **UNVERIFIED**: names checked in the 2025 help or interop assemblies, but not exercised live.
+
+User setup and environment variables are in [USAGE.md § Configuration](USAGE.md#configuration), troubleshooting in
+[USAGE.md § Troubleshooting](USAGE.md#troubleshooting), and server limitations in [USAGE.md § Known issues](USAGE.md#known-issues).
+Open work items are in [ROADMAP.md](../ROADMAP.md) and release history in [CHANGELOG.md](../CHANGELOG.md). This file is the
+contributor reference for the API recipes behind the tools.
 
 The recipes were proven in SolidWorks' own BASIC macro engine (late bound). The API calls are identical from C#, where
 the interop types give the signatures. Argument lists are given in the API's parameter order. All API lengths are in
@@ -13,11 +21,16 @@ Signatures can be looked up in a local typelib dump: `python tools/dump_typelib.
 type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.txt` and `simulation_api.txt` to
 `artifacts/typelib/`, which git ignores. The format is `Interface.Member | kind | dispid | nparams | (Name:TYPE, ...) -> RET`.
 
+The installed API help (`<SOLIDWORKS>\api\*.chm`) can be extracted for searching with
+`hh.exe -decompile <folder> <file>.chm` after copying the `.chm` out of `Program Files` to a folder without spaces. Keep
+the extracted files out of the repository (no Dassault API-help text is committed; see `CONTRIBUTING.md`).
+
 ---
 
 ## 1. Connection, documents, units
 - **Attach.** `GetActiveObject` via P/Invoke (oleaut32) plus `CLSIDFromProgID("SldWorks.Application")`, then cast to
-  `ISldWorks`. VERIFIED from .NET 10 with embedded interop types (NoPIA).
+  `ISldWorks`. Historical verification: .NET 10 with embedded interop types (NoPIA); the current build targets .NET 11
+  (`net11.0-windows`).
 - **Revision.** `ISldWorks.RevisionNumber()` returns `"33.5.0"` for SOLIDWORKS 2025 SP5 (`"33.1.2"` was 2025 SP1.2).
 - **Default templates.** `ISldWorks.GetUserPreferenceStringValue(swDefaultTemplatePart = 8)` (assembly 9, drawing 10). On
   the test machine `Part.PRTDOT` was **CGS**. MBD templates (`templates\MBD\part 0051mm to 0250mm.prtdot`) are MMGS.
@@ -39,8 +52,8 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   - Closing a document that has **Simulation studies** shows a modal "Do you want to save Simulation data?" (Yes/No)
     dialog.
   - Closing a non-active document can switch the active document to an unexpected one.
-  - A damaged document raised `RPC_E_SERVERFAULT` from `CloseDoc` and `QuitDoc` while it was active (see §3 Patterns).
-    `ClearSelection2` and `ClearUndoList` didn't help, but it closed once another document was active.
+  - A damaged document raised `RPC_E_SERVERFAULT` from `CloseDoc` and `QuitDoc` while it was active. `ClearSelection2` and
+    `ClearUndoList` didn't help, but it closed once another document was active.
 - **Titles.** `GetTitle()` omits the extension when Explorer hides extensions. Drawing titles are `"<name> - Sheet1"`.
 - **List documents.** `ISldWorks.GetDocuments()` returns an `object[]` of `ModelDoc2` (typed access works).
 - **Save As.** `IModelDocExtension.SaveAs(path, 0, swSaveAsOptions_Silent = 1, null, ref err, ref warn)`. The option value
@@ -97,8 +110,8 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   - `CreateCornerRectangle`, `CreateCenterRectangle(cx, cy, 0, cornerX, cornerY, 0)`.
   - `CreatePolygon(cx, cy, 0, vx, vy, 0, sides, inscribed)`, `CreateSpline2((double[] xyz…), true)`, `CreatePoint`.
   - Text: `IModelDoc2.InsertSketchText(x, y, 0, text, 0, 0, 0, 100, 100)`.
-  - `CreateEllipse(center, majorPoint, minorPoint)`. Pass the minor point exactly perpendicular to the major axis. The
-    old server's rotated ellipse came out wrong (a 8 → 8.124).
+  - `CreateEllipse(center, majorPoint, minorPoint)`. Pass the minor point exactly perpendicular to the major axis; an
+    off-axis minor point skewed the ellipse (8 → 8.124).
 - **Naming.** Circles are named **ArcN**. Centerlines are LineN with `ConstructionGeometry = true`. Names count up per
   sketch in creation order. Polygons add a construction circle.
 - **Geometry readback.** `ISketch.GetSketchSegments()`; `ISketchSegment.GetName()`, `.GetType()` (0 line, 1 arc, 2 ellipse,
@@ -235,9 +248,10 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
     `FeatureFillet3` with the edge selected with mark 1, `Ftyp` 1, `Radii` = [start vertex, end vertex] (the edge's own
     order) and two-element `Dist2Arr`/`RhoArr`; the feature's type is `VarFillet`; with `swFeatureFilletVarRadiusType` the
     volume is within 0.08 % of a linear radius.
-  - Curve-driven and fill patterns take their entities from the selection made *before* `CreateDefinition` (as the API
-    examples do); set as properties (`D1Direction`, `PatternFeatureArray`, `PatternFillBoundaryArray`) `CreateFeature`
-    returns nothing. Curve: the seeds with mark 4, the curve (edge or sketch segment) with mark 1, then
+  - Curve-driven and fill patterns (`swFmCurvePattern` 103, `swFmFillPattern` 105) take their entities from the
+    selection made *before* `CreateDefinition` (as the API examples do); set as properties (`D1Direction`,
+    `PatternFeatureArray`, `PatternFillBoundaryArray`) `CreateFeature` returns nothing. Curve: the seeds with mark 4,
+    the curve (edge or sketch segment) with mark 1, then
     `ICurveDrivenPatternFeatureData` (`D1InstanceCount` with the seed, `D1IsEqualSpaced`, `D1Spacing`); five holes along an
     80 mm sketch line came out 20 mm apart. Fill: the seeds mark 4, the rows' edge mark 1, the boundary face mark 16384,
     then `IFillPatternFeatureData` (`PatternLayoutType`, `InstanceSpacing`, `Margins`, `StaggerAngle`); its type is
@@ -248,6 +262,22 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
     ("Metric Die" outside, "Metric Tap" inside: the `.SLDLFP` profile libraries), `Size` ("M6x1.0"), `ThreadMethod`
     (cut 0, extrude 1), `EndCondition` blind with `BlindDepth`, `Edge` (the start edge), `CreateFeature`.
 
+- **Wrap** (VERIFIED). Faces mark 1, sketch mark 4, `InsertWrapFeature2(type, depth, reverse, 0, 5)`; the feature type is
+  `Emboss` for every kind.
+- **Dome** (VERIFIED). The face on mark 1, `IModelDoc2.InsertDome(h, reverse, elliptic)` (void; within 0.01 % of a
+  spherical cap).
+- **Indent** (VERIFIED). Target body mark 1, a face of the tool mark 4, `InsertIndent(thickness, clearance, false, true,
+  cut, false)` (type `Punch`); a zero thickness makes nothing even for a cut, and a tool wholly inside the target makes
+  nothing. The target body is renamed afterwards.
+- **Flex: UNRESOLVED (not verifiable by volume).** `InsertFlexFeature` makes a feature only with the body selected on mark
+  1; its twist (type 1) of a 10 × 10 × 100 bar by 90° grew the volume by 20 % with a bulging section, whatever the
+  triad's axis roles.
+- **Mold tools.** Parting line and surface are VERIFIED: `InsertMoldPartingLine(flip)` (pull plane mark 1, edges mark 4)
+  and `InsertMoldPartingSurface(4, …, distance, 0, 1, 0, true)` work and hide the part. **Core/cavity: UNRESOLVED.**
+  `InsertMoldCoreCavitySolids(d1, d2, false, 0)` with the block sketch selected made nothing, on or off the parting
+  surface's plane. A block split by a plane after the part was subtracted counts the void as a third piece; split the
+  plain block first.
+
 ## 5. Reference geometry
 - **Plane.** Select the base plane or entity (marks 0/1/2 for multiple constraints), then
   `IFeatureManager.InsertRefPlane(c1, v1, c2, v2, c3, v3)`. VERIFIED for an offset (`8` = distance, `+256` = flip).
@@ -257,10 +287,19 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 - **Point at XYZ.** Open a 3D sketch, `CreatePoint(x, y, z)`, close it, select `EXTSKETCHPOINT` at XYZ, then
   `IFeatureManager.InsertReferencePoint(7 /*swRefPointSketchPoint*/, 0, 0, 1)`, which returns an `object[]`. VERIFIED.
 - **Plane frame.** `IRefPlane.Transform` for a reference plane; for standard planes the frames are known.
+- **Curves** (VERIFIED).
+  - Projected: faces mark 1, sketch mark 2 (and a second sketch mark 4 for sketch on sketch), then
+    `CreateDefinition(swFmRefCurve = 14)` as `IProjectionCurveFeatureData` and `CreateFeature`; a line projected through
+    a cylinder lands on both sides.
+  - Composite: entities mark 1, `IModelDoc2.InsertCompositeCurve()`.
+  - Through points: `InsertCurveFileBegin`, `InsertCurveFilePoint(x, y, z)` in m, `InsertCurveFileEnd`.
+  - The curve's segments: `IFeature.GetSpecificFeature2()` as `IReferenceCurve`, `GetSegments()` (edges, not selectable).
 
 ## 6. Bodies and surfaces
 - **Body names** come from `IBody2.Name`, which is the name of the last feature that modified the body. List with
   `IPartDoc.GetBodies2(0 solid / 1 sheet, visibleOnly)`.
+- **Sheet bodies' area.** `IBody2.MassOfBody()[4]` is wrong for surface bodies (320 000 mm² for a 100 × 60 sheet): sum
+  `IFace2.GetArea()` over their faces.
 - **Mirror bodies** (VERIFIED 2027-01-01). `IFeatureManager.InsertMirrorFeature2(mirrorBody: true, geometryPattern: false,
   merge, knit: false, 0)` with every body on mark **256** (`SelectByID2(body.Name, "SOLIDBODY" | "SURFACEBODY", …,
   mark 256)` or `IBody2.Select2`) and the plane or planar face on mark **2**. It creates a `MirrorSolid` feature
@@ -273,19 +312,25 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   original body takes the feature's name until the feature is deleted); roll it back. Surface bodies ignore `merge`
   (copies are separate) and `knit=false` leaves them unknit.
 - **Move/copy** (VERIFIED). Body selected (`SOLIDBODY`, mark 1), then
-  `InsertMoveCopyBody2(tx, ty, tz, tdist, rpx, rpy, rpz, rax, ray, raz, copy, numCopies)` (12 args).
+  `InsertMoveCopyBody2(tx, ty, tz, tdist, rpx, rpy, rpz, rax, ray, raz, copy, numCopies)` (12 args). A copy in place:
+  `InsertMoveCopyBody2(0, …, 0, true, 1)` (the body on mark 1).
 - **Delete body** (VERIFIED). `InsertDeleteBody2(keepBodies=false)` with the body selected.
 - **Combine subtract** (VERIFIED). Main body mark 1, tool body mark 2, then
-  `InsertCombineFeature(15902 /*SWBODYCUT*/, null, null)`.
-  - **Combine add (15903): UNRESOLVED.** Every variant returned null, even with overlapping bodies: marks 2/2, 1/1 and
-    1/2, and arrays with main null, tools = both, and main = body. Investigate the `ICombineBodiesFeatureData` definition
-    route.
+  `InsertCombineFeature(15902 /*SWBODYCUT*/, null, null)`. A 40 mm cube minus a 20 mm cube overlapping by 10 mm removes
+  4000 mm³ (60 000 mm³ left).
+  - **Combine add (15903) and common (`swBodyOperationType_e.SWBODYINTERSECT`)** are covered by live tests (the same
+    overlapping cubes: add 68 000 mm³, common 4000 mm³), but no single call shape is recorded as the working one: the
+    tool tries typed body arrays, mark selections (2/2, 1/2, 0/0), `IPartDoc.InsertCombineFeature`, and finally redefining
+    a verified subtract through `ICombineBodiesFeatureData` (`AccessSelections`, `OperationType`, `BodiesToCombine`,
+    `ModifyDefinition`), then reports the winning variant in `method`. Do not assume one variant on another SOLIDWORKS
+    version.
 - **Extruded surface** (VERIFIED). On the open sketch: `FeatureExtruRefSurface3(Sd, Dir, StartCond, Offset, T1, T2, D1, D2,
   …)` (22, void).
 - **Thicken** (VERIFIED, exact volume). The surface **body** is selected with **mark 1** (`SURFACEBODY`), then
   `FeatureBossThicken(t, dir 0/1/2, 0, false, true, true, true)`. Selecting the face, or omitting the mark, returned null.
-- Untested: `IModelDoc2.InsertPlanarRefSurface()`, `InsertSewRefSurface(…)` (knit), `InsertOffsetSurface(t, rev)` and
-  `InsertFillSurface2(…)`.
+- **Other surface tools.** `surface_planar` (`IModelDoc2.InsertPlanarRefSurface()`), `surface_offset`
+  (`InsertOffsetSurface(t, rev)`) and `surface_revolve` have live tests; they try API variants in order and report the
+  winning one in `method`.
 
 - **Split a body** (VERIFIED). `PreSplitBody2` returns the pieces, but `PostSplitBody2` (and the older pair) created nothing in
   every variant tried (marks, selected pieces, origins/paths arrays, real save paths, consume-cut). **Intersect does it**:
@@ -294,6 +339,16 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 - **Knit** (VERIFIED). `InsertSewRefSurface(false, true, true, 1e-5, 1e-4)` needs the surface bodies on **mark 1** (mark 0, faces,
   a larger tolerance or gap filters create nothing). `TryToFormSolid` did not make a solid of a closed tube + caps;
   `FeatureBossThicken(t, 0, 0, true /*FillVolume*/, true, true, true)` with the closed surface on mark 1 does.
+- **Fill surface** (VERIFIED). Boundary edges selected with mark 1 (contact) or 513 (tangent), then
+  `IFeatureManager.InsertFillSurface2(2, options, null, null, null, null)`; `swMergeResult` 4 joins the patch to its
+  neighbours and `swTryToFormSolid` 2 closes a tube into a solid.
+- **Trim surface** (VERIFIED). Select the tool (plane, sketch or surface body) first, then
+  `PreTrimSurface(mutual, true, false, removePicked)`, pick the pieces with
+  `SelectByID2("", "SURFACEBODY", x, y, z, true, 0, null, 0)` at points on them, and `PostTrimSurface(true)`. A ray with
+  `swSelFACES` as the piece made nothing.
+- **Extend / untrim** (VERIFIED). `IModelDoc2.InsertExtendSurface(linear, 0, distance)` on selected surface edges (void:
+  find the feature by the tree); `IFeatureManager.InsertUntrimSurface2(swFaceUntrimTypeInternalEdges, …, 0, true, false)`
+  on one face fills its holes (type `UnTrimRefSurf`).
 - **Delete face** (VERIFIED 2026-10-23, also on an imported STEP body). Faces on mark 1, then
   `IModelDocExtension.InsertDeleteFace(swFaceDeleteOption_e)`: 1 patch (the neighbours grow over the gap: a Ø10 through
   hole in a 100 × 20 × 60 block comes back as the full 120 000 mm³ block), 2 fill, 3 fill with tangency, 0 delete only
@@ -306,7 +361,7 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   in opposite directions** (the API help says so, despite the name). The outward normal of a face at a point is the
   surface normal from `ISurface.EvaluateAtPoint` (first three values), reversed when it returns true.
 
-- **Weldment structural members** (VERIFIED 2026-10-23; UNRESOLVED in the old server). With the path sketch finished:
+- **Weldment structural members** (VERIFIED 2026-10-23). With the path sketch finished:
   `FeatureManager.InsertWeldmentFeature()` (once: a `WeldmentFeature`), `CreateStructuralMemberGroup()`, its `Segments`
   = the sketch's lines and arcs as a `DispatchWrapper[]` (read back with `GetSegmentsCount`), `ApplyCornerTreatment`,
   `CornerTreatmentType` (`swSolidworksWeldmentEndCondOptions_e`: 1 miter, 2 butt1, 3 butt2), `Angle` (rad); then
@@ -437,13 +492,21 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 - **Derived parts** (VERIFIED). `IPartDoc.InsertPart3(path, ImportSolids | ImportSurfaces | ImportMaterial, "")` adds the
   part's bodies at the origin as separate bodies. `IPartDoc.MirrorPart2(breakLink, ImportSolids, out result)` with a
   plane selected opens a new, unsaved part: the mirror of a block at x 0..40 about the Right plane lies at x -40..0.
-- **Standard parts without Toolbox** (VERIFIED 2026-10-31). The Toolbox masters under `C:\SOLIDWORKS Data\browser\<standard>`
-  are read-only files that the Toolbox add-in sizes from `swbrowser.sldedb` when it inserts them; there is no insertion API.
-  Parts built with ordinary features from the ISO tables work in every edition: a screw on the Top plane with its head
-  underside at the origin and the shank along -y mates with one concentric (shank, hole) and one coincident (head
-  underside, the face around the hole, anti-aligned) mate and lands exactly on the hole (origin within 1e-6 mm). A hole is
-  a cylinder whose face normal points to its axis (`IFace2.FaceInSurfaceSense`); its circular edges give its extent along
-  the axis, and the flat faces next to them its entry and exit.
+- **Standard parts without Toolbox** (VERIFIED 2026-10-31). The Toolbox masters under
+  `C:\SOLIDWORKS Data\browser\<standard>\<category>\…` (ISO, DIN, ANSI, SKF, …; 1,844 `.sldprt` in the 2025 installation)
+  are read-only files that the Toolbox add-in sizes from `swbrowser.sldedb` when it inserts them; **there is no insertion
+  API**: `SolidWorks.Interop.swbrowser` exposes only `IApplication` and `IPDMDocManager`, and `toolboxapi.chm` documents
+  the configurator (`IToolBoxConfiguratorApplication`). `IAssemblyDoc.UpdateToolboxComponent(level)` refreshes existing
+  Toolbox components and `IModelDocExtension.ToolboxPartType` reads or sets whether a part is a Toolbox part. Parts built
+  with ordinary features from the ISO tables work in every edition: a screw on the Top plane with its head underside at
+  the origin and the shank along -y mates with one concentric (shank, hole) and one coincident (head underside, the face
+  around the hole, anti-aligned) mate and lands exactly on the hole (origin within 1e-6 mm). A hole is a cylinder whose
+  face normal points to its axis (`IFace2.FaceInSurfaceSense`); its circular edges give its extent along the axis, and
+  the flat faces next to them its entry and exit.
+- **Subassemblies** (VERIFIED). `IAssemblyDoc.InsertNewVirtualAssembly(out comp)`, then
+  `ReorganizeComponents(Component2[] components, comp)`: a typed array; object arrays and dispatch arrays return false.
+  Dissolve: select the subassembly, `DissolveSubAssembly()`. SpeedPak: `IConfigurationManager.AddSpeedPak2(1, 1.0)`,
+  checked with `IConfiguration.IsSpeedPak()`.
 - **Interference** (VERIFIED). `IInterferenceDetectionMgr.GetInterferences` answers with the options the manager had when
   it was obtained: after setting `TreatCoincidenceAsInterference = true`, call `GetInterferenceCount()` first (it
   recomputes), then `GetInterferences`. Touching cubes: 0 listed before the count, 1 (volume 0) after it.
@@ -692,7 +755,8 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 - **STL import** (`LoadFile4`): integer **208** `swImportStlVrmlModelType` (0 graphics, 1 surface, 2 solid) decides
   what the part gets. With 0 (the default) the part has **no bodies**. Integer **210** is the unit the mesh is read
   in. VERIFIED: 208 = 2 and 210 = 0 (mm) give a solid body.
-- **Never write unrelated preferences.** The old server's STL export overwrote preference 75.
+- **Never write unrelated preferences.** Keep each export to its own preferences; writing preference 75 (STEP AP) during
+  an STL export changes the user's STEP setting.
 
 ## 11. Materials, properties, equations, configurations, appearance
 - **Custom properties.** `ICustomPropertyManager.Add3(name, type, value, 2 /*replace*/)`: type `swCustomInfoNumber` (3) takes **whole numbers only** ("12.5" gives result 1); `swCustomInfoDouble` (5) takes "12.5" (a dot, whatever the Windows decimal separator; a comma fails), stores "12.500000" and reads back as type 3. VERIFIED.
@@ -744,10 +808,13 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   `IBody2.GetBodyBox()` gives one body's box. Boxes on curved bodies are padded by about 0.002 mm.
 - **Measure** (VERIFIED). Select two entities, then `IModelDocExtension.CreateMeasure()`, `Calculate(null)`, and read
   `Distance`, `NormalDistance`, `DeltaX/Y/Z` and `Angle`.
+- **Ray casts** (VERIFIED). `IModelDocExtension.RayIntersections(DispatchArray(bodies), points, directions, 0, 1e-7,
+  1e-7, true)` then `IModelDoc2.GetRayIntersectionsPoints()`: per hit body index, ray index, type, x, y, z (with
+  `swRayPtsOptsNORMALS` the normal after). Thousands of rays in one call are fine.
 - **Surface queries.** `IFace2.GetSurface()` returns an `ISurface`: `IsPlane`/`IsCylinder`/…; `CylinderParams` is
   `[point xyz, axis xyz, r]`; `IFace2.Normal` gives the plane normal. `IEdge.GetCurve()` returns an `ICurve`:
   `IsLine`/`IsCircle`, `CircleParams` (`[center xyz, axis xyz, r]`), `GetLength3(t0, t1)`.
-- **Geometry check.** `IBody2.Check3` returns faults. The old server's check was fake.
+- **Geometry check.** `IBody2.Check3` returns faults; call it and report its result rather than assuming a body is valid.
 - **Section properties** (VERIFIED 2026-10-31). `IModelDocExtension.GetSectionProperties2(faces)` (an array of flat faces in
   one plane; it clears the selection) returns 24 numbers in SI: status (0 = ok), area, centroid xyz, six moments about the
   model axes, the polar moment and the principal moments about the centroid, the principal angle and the three principal
@@ -757,7 +824,11 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 
 - **Costing** (VERIFIED 2026-10-31; `SolidWorks.Interop.sldcostingapi`). `IModelDocExtension.GetCostingManager()` →
   `CostManager` (call `WaitForUIUpdate()`), `CostingModel` is a `CostPart`; `GetBodies()` gives `CostBody` objects whose
-  `GetBodyType()` says machined, sheet metal or structural. The part needs a common analysis
+  `GetBodyType()` says machined, sheet metal or structural. API chain: `ICostManager` (`CostingModel`) → `ICostPart`
+  (`CreateCostAnalysis`, `GetCostAnalysis`, `SetCostingMethod`) → `ICostAnalysis` (`GetTotalCostToManufacture`,
+  `GetTotalCostToCharge`, `GetMaterialCost`, `GetManufacturingCost`, `GetSetupCost`, `LotSize`, `TotalQuantity`,
+  `GetSpecificAnalysis`); specific analyses exist as `ICostAnalysisMachining`, `…SheetMetal`, `…Plastic`, `…Casting`,
+  `…3dPrinting` and `…Structural`. The part needs a common analysis
   (`CostPart.CreateCostAnalysis(<common template>)`) and each body its own (`CostBody.CreateCostAnalysis(<machining
   template>)`); `GetTemplatePathnames(swcCostingType_e)` lists the installed templates (metric and imperial). The part's
   `CostAnalysis` then reads `GetMaterialCost`, `GetManufacturingCost`, `GetSetupCost`, `GetTotalCostToManufacture` (=
@@ -776,20 +847,28 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
 
 ## 13. Display, views, images
 - **Named views.** `IModelDoc2.ShowNamedView2("*Isometric", -1)`, then `ViewZoomtofit2()`.
-- **Display mode.** `IModelView.DisplayMode` takes `swViewDisplayMode_e` values: 1 wireframe, 2 hidden lines removed,
-  3 hidden lines grayed, 4 shaded, 5 shaded with edges. The old server was off by one.
+- **Display mode.** `IModelView.DisplayMode` takes `swViewDisplayMode_e` values directly: 1 wireframe, 2 hidden lines
+  removed, 3 hidden lines grayed, 4 shaded, 5 shaded with edges. Do not offset them.
 - **Hiding.** Document toggles `swDisplayPlanes = 5`, `swDisplaySketches = 196`, `swDisplayAxes = 4` and
   `swDisplayOrigins = 6` hide and show reference geometry, followed by `GraphicsRedraw2()`.
 - **Background** is a *system* preference (305 appearance, 99 colour): avoid it or restore it. The user had 305 = 3 and
   99 = 13813955.
 - **Images.** `IModelDoc2.SaveBMP(path, w, h)` writes **BMP**. `SaveAs` to `.png` writes a real PNG of the window.
   Selected entities render light blue, so clear the selection first.
+- **Section views** (VERIFIED). `IModelViewManager.CreateSectionViewData()` (cast to `SectionViewData`), `FirstPlane` =
+  a plane or planar face, `FirstOffset`, `ShowSectionCap`, `GraphicsOnlySection = false`, `CreateSectionView`; then
+  `RemoveSectionView()` restores the view exactly. With `GraphicsOnlySection = true` the section stays.
+- **Renders.** `ISldWorks.GetRayTraceRenderer(swPhotoView)` returns nothing in SOLIDWORKS 2025.
 
-## 14. Simulation (static, VERIFIED end to end)
+## 14. Simulation (VERIFIED end to end)
+Setup and troubleshooting are in [USAGE.md § Troubleshooting](USAGE.md#troubleshooting).
+- **Licence.** Static, frequency, buckling and thermal studies ran with SOLIDWORKS Premium 2025 SP5's Simulation licence
+  (revision 33.5.0, Simulation 33.5.0.53) and earlier 2025 SP1.2; lower licence levels were not tested. Study types
+  (`swsAnalysisStudyType_e`): 0 static, 1 frequency, 2 buckling, 3 thermal and 5 nonlinear are exercised here; 4
+  optimization, 6 drop, 7 fatigue, 8 dynamic, 9 pressure vessel and 13 topology were not.
 - **Add-in.** `ISldWorks.LoadAddIn(@"...\SOLIDWORKS\Simulation\cosworks.dll")` returns 0 when OK; there were no dialogs.
   Then `GetAddInObject("SldWorks.Simulation")` → `.CosmosWorks` (`ICosmosWorks`) → `.ActiveDoc` → `.StudyManager`.
-- **Study.** `CreateNewStudy3(name, 0 /*static*/, 0 /*solid mesh*/, out err)`. Study types: 1 frequency, 2 buckling,
-  3 thermal, 5 nonlinear, 6 drop, 7 fatigue.
+- **Study.** `CreateNewStudy3(name, 0 /*static*/, 0 /*solid mesh*/, out err)`.
 - **Fixture.** `study.LoadsAndRestraintsManager.AddRestraint(0 /*fixed*/, faces, null, out err)`. **The faces array must be
   passed by value as a variant array.** The VBA form was `(Array(face))`; an array variable passed by reference gave
   NoEntities (10) and InvalidArray (6). From C#, pass `new object[] { new DispatchWrapper(face) }` and verify.
@@ -801,9 +880,9 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   failed retry with the dispatch array crashes cosworks. Treat every beam body as a solid body before applying anything:
   `study.BeamManager.BeamCount`, `GetBeamBodyAt(0, out err)`, `CWBeamBody.ConvertToSolidBody()` until `BeamCount == 0`.
   For converted weldment solids the global contact stays free (`GetGlobalContact` 1) and `SetGlobalContact` does not connect
-  them; create local bonded `CreateContactSet2` sets for touching planar face pairs on different bodies (bonded type 1 for
-  static/nonlinear and thermal, 0 for frequency/buckling). A 300 x 200 mm 30 x 30 x 2.6 square-tube frame then bends
-  0.557 mm under 500 N with reactions balancing the load (one combined body gives 0.556 mm).
+  them; local bonded contact sets bond touching planar face pairs on different bodies (see Local contact sets below). A
+  300 x 200 mm 30 x 30 x 2.6 square-tube frame then bends 0.557 mm under 500 N with reactions balancing the load (one
+  combined body gives 0.556 mm).
 - **Material changes invalidate face references** (VERIFIED 2026-12-30). `IPartDoc.SetMaterialPropertyName2` (and the mass
   properties read after it) rebuilds the body objects: faces resolved before it raise `RPC_E_DISCONNECTED` afterwards, and
   passing one to `AddRestraint` crashes SOLIDWORKS. Resolve face references again after assigning the material (the server
@@ -829,15 +908,16 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   lower with shear) and 3464 Hz (torsion). Without fixtures: six modes at 0 Hz, then 1281 Hz (free-free theory 1293).
 - **Buckling** (VERIFIED). `CreateNewStudy3(name, 2, 0, …)`, fixtures and loads, mesh, `BucklingStudyOptions.BucklingModes
   = n`, solve; `GetBucklingLoadFactors(out err)` gave one plain factor: 10.2848 for 1 kN on that column's head (Euler,
-  fixed-free: π²EI/(2L)² = 10.28 kN). Both study types ran with SOLIDWORKS Premium's Simulation licence here.
+  fixed-free: π²EI/(2L)² = 10.28 kN).
 - **Gravity** (VERIFIED). `AddGravity(plane, out err)` (one per study), then `GravityBeginEdit`, `Unit = 0` (SI, m/s²),
   `SetGravitationalAcclerationValues(dir1, dir2, normal)` along the reference plane's axes, `GravityEndEdit`;
   `GetGravitationalAcclerationValues` reads them back. The 100 x 10 x 10 cantilever under 10 g bent 0.005828 mm
   (wL⁴/(8EI) = 0.00581) and its fixture carried 7.747 N, the part's weight.
 - **Fixtures** (VERIFIED). `AddRestraint` with `swsRestraintType_e` 3 roller/slider (flat faces: no motion along their
-  normal), 2 symmetric (flat), 4 fixed hinge (cylindrical); `RestraintType` reads back. On a solid's end face roller and
-  symmetry hold the same: the 100 mm cantilever with its end on either bent 0.2562 mm under 500 N (free: 1.0034 mm), the
-  guided cantilever's PL³/(12EI) = 0.25 mm plus shear.
+  normal), 2 symmetric (flat), 4 fixed hinge (cylindrical); `RestraintType` reads back. Other values in the enum: 0 fixed,
+  1 immovable, 5 reference geometry, 6 flat face, 7 cylindrical faces, 8 spherical surface, 9 cyclic symmetry. On a
+  solid's end face roller and symmetry hold the same: the 100 mm cantilever with its end on either bent 0.2562 mm under
+  500 N (free: 1.0034 mm), the guided cantilever's PL³/(12EI) = 0.25 mm plus shear.
 - **Thermal** (VERIFIED 2026-10-31). `CreateNewStudy3(name, 3, 0, …)`, `ThermalStudyOptions.SolutionType = 1` (steady
   state). `AddTemperature`, `AddConvection`, `AddHeatPower`, `AddHeatFlux` take faces as for pressures; set the values
   inside their Begin/EndEdit with `Unit = 0` (Kelvin, and SI for the rest): `TemperatureValue` (K),
@@ -859,166 +939,31 @@ type libraries and writes `sldworks_api.txt`, `swconst_enums.txt`, `swcommands.t
   (Simulation takes them from the parts). Two 50 mm AISI 1020 halves end to end bent 0.200681 mm under 100 N, the
   one-piece 100 mm bar 0.200669: touching parts are bonded by default (`GetGlobalContact` reads 0).
 - **Global contact: UNRESOLVED.** `ICWContactManager.SetGlobalContact(1 free | 2 no penetration, 0)` reads back, but the
-  two halves still gave 0.200681 mm (a free half would leave the load unsupported). Component contact
-  (`CreateContactComponent`) and contact sets (`CreateContactSet2`) are untried. On converted weldment bodies global contact
-  stays free and neither `SetGlobalContact` nor `CreateContactComponent` changes the (disconnected) result; local bonded
-  contact sets between the touching planar faces do bond them.
-- **Beyond these** (connectors, local contacts): the API survey in §17.
-
-## 15. VBA engine facts (for `vba_run`)
-- **Format and runner.** `RunMacro2(path, module, proc, 0, out err)` runs plain-text `.swb` files written in SolidWorks
-  BASIC.
-- **Compile and syntax errors are SILENT:** nothing runs, there's no dialog, and the error is 0.
-- **Runtime errors** without a handler open a modal "Microsoft Visual Basic" dialog (Continue/End/Debug/Help).
-- **Reserved names:** `Log`, `Imp`, `Eqv` and `Mod` break silently as identifiers.
-- **Encoding.** The file is read in cp1252; non-Latin-1 characters become `?` (use `Chr(216)` for Ø).
-- **Coding rules.** Declare variables `As Object/Variant/Double/Long/String/Boolean` and use numeric enum values.
-  `Environ("TEMP")` and `Array()` work.
-- **Late binding** exposes only the default interface (ellipse methods give error 438). `face.Select4` and line
-  `GetStartPoint2` work.
-- **Locale.** `Print` and `Format` use the decimal comma; `Str()` uses a dot (and drops the leading zero: `.025`).
-- **A macro can wedge the engine** (seen 2026-10-22). After a macro created an assembly, called `AddComponent5`, and
-  assigned an object to `comp.Transform2` without `Set`:
-  - `RunMacro2` returned while that macro still held its output file open;
-  - from then on **every** `RunMacro2` returned False with error 0, and nothing ran;
-  - `GetCurrentMacroPathName` raised `RPC_E_SERVERFAULT`.
-
-  Recovery: reset the VBA project or restart SOLIDWORKS. `vba_run` detects this with a canary macro and says so,
-  instead of reporting a syntax error. Always use `Set` for object assignments.
-- **The engine can also be wedged before any macro ran** (seen 2026-10-24). In a session restarted before a live-test
-  run that uses no VBA, the first `vba_run` found the canary failing. Closing SOLIDWORKS then crashed it ("SOLIDWORKS
-  Error Report", `SLDEXITAPP.exe`, fault module `vbe7`). While that report window is open, starting SOLIDWORKS fails
-  with `CO_E_SERVER_EXEC_FAILURE` (0x80080005): the report has to be closed first (it offers to send the report, so a
-  person decides). Cause unknown; see M8's infrastructure items (DESIGN §7.2).
-- `Print #` output is ANSI. The `vba_run` wrapper's `Echo` escapes non-ASCII characters as `\uXXXX`, and string
-  literals with non-ASCII characters are rewritten to `ChrW()`, so the macro file is pure ASCII.
-
-## 16. Win32 dialog handling
-- **Discovery.** SolidWorks dialogs are top-level `#32770` windows owned by the SLDWORKS.exe process.
-- **Pressing buttons.** `PostMessage(dialog, WM_COMMAND, GetDlgCtrlID(button), buttonHwnd)` works without focus;
-  `BM_CLICK` does not. For owner-drawn dialogs such as Modify, send `WM_COMMAND(IDOK=1 / IDCANCEL=2)`.
-- **Seen in testing:**
-  - `Microsoft Visual Basic` (run-time error: Continue/End/Debug/Help);
-  - `Modify` (dimension);
-  - `Simulation` ("Do you want to save Simulation data?", Yes/No).
-
-## 17. Add-in and extended APIs (survey of 2026-10-24, for M8)
-Names checked against the 2025 help and the interop assemblies; behaviour **UNVERIFIED** unless a line says otherwise.
-The plan that uses them is DESIGN §7.2.
-- **Where.** The help is `<SOLIDWORKS>\api\*.chm` (core, Simulation `cworksapi`, Costing, Motion, Utilities, DimXpert,
-  FeatureWorks, Design Checker, Inspection, Toolbox, Routing, Visualize, 3D printing, Document Manager, PDM, eDrawings,
-  Sustainability); the interop assemblies are in `api\redist`.
-- **On the test machine** (Premium 2025 SP5 since 0.1.1; the product survey was made on Premium 2025 SP1.2): CAM, Flow Simulation, Plastics, Inspection, Visualize, Electrical,
-  Composer, PDM, Manage and eDrawings are installed as products. The SOLIDWORKS folder also holds Toolbox, Utilities
-  (`sldutils`), DFMXpress, DriveWorksXpress, FloXpress, ScanTo3D, FeatureWorks (`fworks`), Design Checker (`dsgnchk`),
-  the Animator and the ray-trace renderer (`sldraytracerenderu.dll`).
-- **Add-in ids.** Simulation is `{081FC34C-496D-42E2-8A3D-E885172C6BCB}` (`Simulation\cosworks.dll`); SOLIDWORKS CAM
-  is `{CCAC6208-0E19-6455-2022-2025CEB541FA}` (`SOLIDWORKS CAM\cwaddinu.dll`). Start-up flags live in
-  `HKCU\SOFTWARE\SolidWorks\AddInsStartup`; this server never writes them (it uses `LoadAddIn`/`UnloadAddIn`).
-- **Toolbox: no insertion API.** `SolidWorks.Interop.swbrowser` exposes only `IApplication` and `IPDMDocManager`
-  (PDM document events); `toolboxapi.chm` documents the configurator (`IToolBoxConfiguratorApplication`);
-  `IAssemblyDoc.UpdateToolboxComponent(level)` refreshes existing Toolbox components from the Toolbox settings;
-  `IModelDocExtension.ToolboxPartType` reads or sets whether a part is a Toolbox part. The master parts are plain
-  files: 1,844 `.sldprt` under `C:\SOLIDWORKS Data\browser\<standard>\<category>\…` (ISO, DIN, ANSI, SKF, …).
-- **Costing** (`sldcostingapi`). `IModelDocExtension.GetCostingManager` → `ICostManager` (`CostingModel`,
-  `GetTemplatePathnames`) → `ICostPart` (`CreateCostAnalysis`, `GetCostAnalysis`, `SetCostingMethod`, the bodies) →
-  `ICostAnalysis` (`GetTotalCostToManufacture`, `GetTotalCostToCharge`, `GetMaterialCost`, `GetManufacturingCost`,
-  `GetSetupCost`, `LotSize`, `TotalQuantity`, `GetSpecificAnalysis`), with the specific analyses
-  `ICostAnalysisMachining`, `…SheetMetal`, `…Plastic`, `…Casting`, `…3dPrinting` and `…Structural`.
-- **Motion** (`swmotionstudy`). `IModelDocExtension.GetMotionStudyManager` → `IMotionStudyManager` → `IMotionStudy`,
-  with results and plots (`IMotionStudyResults`, `IMotionPlotFeatureOutput`) and AVI output (`IAVIParameter`).
-- **Utilities** (`gtswutilities`). `IUtilities` → `ICompareDocument`, `ICompareFeature`, `ICompareGeometry`
-  (`CompareGeometry3`, `SaveCompareVolumeResults`), `IGeometryAnalysis`, `IThicknessAnalysis`, `IPowerSelect`,
-  `IFeaturePaint`, `IFindReplaceAnnotations`.
-- **Others.** FeatureWorks `IFeatureWorksApp`; Design Checker `ISWDesignCheck`; Inspection (`IInspectionAddinMgr`,
-  `IInspectionProject`, characteristics and balloon settings); Visualize (`IVisualizeAddin`, render options); 3D printing
-  `ISw3DPrinter`; Sustainability `IModelDocExtension.GetSustainability`. No API was found for DFMXpress or Smart
-  Fasteners.
-- **Simulation beyond static** (`cosworks`).
-  - Study types (`swsAnalysisStudyType_e`): 0 static, 1 frequency, 2 buckling, 3 thermal, 4 optimization,
-    5 nonlinear, 6 drop test, 7 fatigue, 8 dynamic, 9 pressure vessel, 13 topology. Which ones the licence allows is
-    unverified: frequency, buckling and thermal may need Simulation Professional.
-  - Fixtures (`swsRestraintType_e`): 0 fixed, 1 immovable, 2 symmetric, 3 roller, 4 hinge, 5 reference geometry,
-    6 flat face, 7 cylindrical faces, 8 spherical surface, 9 cyclic symmetry.
-  - `ICWLoadsAndRestraintsManager`: `AddForce3`, `AddPressure`, `AddGravity`, `AddCentrifugalForce`, `AddBearingLoad`,
-    `AddRemoteLoad`, `AddTemperature`, `AddConvection`, `AddHeatFlux`, `AddHeatPower`, `AddRadiation`,
-    `AddPrescribedDisplacement`, and the connectors `AddBoltConnector`, `AddPinConnector`, `AddSpringConnector`,
-    `AddBearingConnector`, `AddRigidConnector`, `AddSpotWeldConnector`, `AddEdgeWeldConnector`.
-  - `ICWContactManager`: `SetGlobalContact`, `CreateContactSet2`, `FindTouchingFacePairs`. `ICWMesh.ApplyMeshControl`.
-  - `ICWResults`: `GetResonantFrequencies`, `GetBucklingLoadFactors`, `GetMinMaxFactorOfSafety2`, `GetMinMaxThermal`,
-    `GetConnectorForces2`, `GetContactForcesAndFriction`, `CreatePlot`, `CreateStressHotSpotPlot`; `ICWPlot`:
-    `SetFOSPlot`, `SetModeShape`, `GetResultsProbeManager`.
-- **Core API for M8** (present in 2025): `IDimensionTolerance` (`Type`, `SetValues2`, `SetFitValues`),
-  `IDrawingDoc.AddHoleCallout2`, `NewSheet4`, `CreateFlatPatternViewFromModelView3`, `InsertBreakHorizontal`,
-  `CreateAuxiliaryViewAt2`, `CreateBreakOutSection`, `IView.InsertWeldmentTable`, `IModelDoc2.InsertWeldSymbol3`,
-  `IBomTableAnnotation.SaveAsExcel`, `ITableAnnotation.SaveAsText2`, `IConfiguration.GetCutListItems`, `IBodyFolder`,
-  `InsertWeldmentTrimFeature2`, `InsertEndCapFeature3`, `InsertGussetFeature3`, `InsertFilletBeadFeature3`,
-  `GetSectionProperties2`, `GetPackAndGo` / `SavePackAndGo` (`IPackAndGo`), `InsertNewVirtualPart`, `EditPart2`,
-  `CreateSaveBodyFeature`, `IPartDoc.InsertPart3`, `IPartDoc.MirrorPart2`, `InsertDwgOrDxfFile2`, `InsertSketchText`,
-  `InsertSplitLineProject` / `InsertSplitLineSil`, `IThreadFeatureData`, `swFmFillPattern` (105), `swFmCurvePattern`
-  (103), `InsertMoldPartingLine`, `InsertMoldShutOffSurface`, `InsertFillSurface2`, `ISldWorks.GetRayTraceRenderer`,
-  `IModelViewManager.CreateSectionViewData`, `InsertFamilyTableNew`, `IAssemblyDoc.DissolveSubAssembly`,
-  `IHoleSeriesFeatureData`, `IConfigurationManager.AddSpeedPak2`.
-
-## 18. M9 recipes (2026-10-31)
-- **Sheet bodies' area.** `IBody2.MassOfBody()[4]` is wrong for surface bodies (320 000 mm² for a 100 × 60 sheet):
-  sum `IFace2.GetArea()` over their faces.
-- **Fill surface** (VERIFIED). Boundary edges selected with mark 1 (contact) or 513 (tangent), then
-  `IFeatureManager.InsertFillSurface2(2, options, null, null, null, null)`; `swMergeResult` 4 joins the patch to its
-  neighbours and `swTryToFormSolid` 2 closes a tube into a solid.
-- **Trim surface** (VERIFIED). Select the tool (plane, sketch or surface body) first, then
-  `PreTrimSurface(mutual, true, false, removePicked)`, pick the pieces with `SelectByID2("", "SURFACEBODY", x, y, z,
-  true, 0, null, 0)` at points on them, and `PostTrimSurface(true)`. A ray with `swSelFACES` as the piece made nothing.
-- **Extend / untrim** (VERIFIED). `IModelDoc2.InsertExtendSurface(linear, 0, distance)` on selected surface edges (void:
-  find the feature by the tree); `IFeatureManager.InsertUntrimSurface2(swFaceUntrimTypeInternalEdges, …, 0, true, false)`
-  on one face fills its holes (type `UnTrimRefSurf`).
-- **Curves** (VERIFIED). Projected: faces mark 1, sketch mark 2 (and a second sketch mark 4 for sketch on sketch), then
-  `CreateDefinition(swFmRefCurve = 14)` as `IProjectionCurveFeatureData` and `CreateFeature`; a line projected through
-  a cylinder lands on both sides. Composite: entities on mark 1, `IModelDoc2.InsertCompositeCurve()`. Through points:
-  `InsertCurveFileBegin`, `InsertCurveFilePoint(x, y, z)` in m, `InsertCurveFileEnd`. The curve's segments:
-  `IFeature.GetSpecificFeature2()` as `IReferenceCurve`, `GetSegments()` (edges, not selectable).
-- **Wrap, dome, indent** (VERIFIED). Wrap: faces mark 1, sketch mark 4, `InsertWrapFeature2(type, depth, reverse, 0, 5)`
-  (type name `Emboss` for every kind). Dome: the face on mark 1, `IModelDoc2.InsertDome(h, reverse, elliptic)` (void;
-  within 0.01 % of a spherical cap). Indent: target body mark 1, a face of the tool mark 4,
-  `InsertIndent(thickness, clearance, false, true, cut, false)` (type `Punch`); a zero thickness makes nothing even
-  for a cut, and a tool wholly inside the target makes nothing. The target body is renamed afterwards.
-- **Flex: not verifiable.** `InsertFlexFeature` makes a feature only with the body selected on mark 1; its twist (type 1)
-  of a 10 × 10 × 100 bar by 90° grew the volume by 20 % with a bulging section, whatever the triad's axis roles.
-- **Ray casts** (VERIFIED). `IModelDocExtension.RayIntersections(DispatchArray(bodies), points, directions, 0, 1e-7,
-  1e-7, true)` then `IModelDoc2.GetRayIntersectionsPoints()`: per hit body index, ray index, type, x, y, z (with
-  `swRayPtsOptsNORMALS` the normal after). Thousands of rays in one call are fine.
-- **Mold tools.** `InsertMoldPartingLine(flip)` (pull plane mark 1, edges mark 4) and `InsertMoldPartingSurface(4, …,
-  distance, 0, 1, 0, true)` work (and hide the part); `InsertMoldCoreCavitySolids(d1, d2, false, 0)` with the block sketch
-  selected made nothing, on or off the parting surface's plane. A block split by a plane after the part was subtracted
-  counts the void as a third piece; split the plain block first. `InsertMoveCopyBody2(0, …, 0, true, 1)` copies a body in
-  place (the body on mark 1).
-- **Section views** (VERIFIED). `IModelViewManager.CreateSectionViewData()` (cast to `SectionViewData`), `FirstPlane` = a
-  plane or planar face, `FirstOffset`, `ShowSectionCap`, `GraphicsOnlySection = false`, `CreateSectionView`; then
-  `RemoveSectionView()` restores the view exactly. With `GraphicsOnlySection = true` the section stays.
-- **Renders.** `ISldWorks.GetRayTraceRenderer(swPhotoView)` returns nothing in SOLIDWORKS 2025.
-- **Subassemblies** (VERIFIED). `IAssemblyDoc.InsertNewVirtualAssembly(out comp)`, then
-  `ReorganizeComponents(Component2[] components, comp)`: a typed array; object arrays and dispatch arrays return false.
-  Dissolve: select the subassembly, `DissolveSubAssembly()`. SpeedPak: `IConfigurationManager.AddSpeedPak2(1, 1.0)`,
-  checked with `IConfiguration.IsSpeedPak()`.
-- **Contact sets** (VERIFIED). `ICWContactManager.CreateContactSet2(swsContactSetTypeStaticNonLinearNoPenetration 0,
-  swsSelectionFaceEdgeVertexPoint 0, source faces, target faces, out error)` with the same array flavours the loads use;
-  `ContactSetCount` goes up by one. Two stacked bars bend 3–5 times as much as bonded ones.
+  two halves still gave 0.200681 mm (the bonded result; a free half would leave the load unsupported). Component contact
+  (`CreateContactComponent`) is untried. On converted weldment bodies global contact stays free and neither
+  `SetGlobalContact` nor `CreateContactComponent` changes the disconnected result.
+- **Local contact sets** (VERIFIED). `ICWContactManager.CreateContactSet2(type,
+  (int)swsSelectionType_e.swsSelectionFaceEdgeVertexPoint, sourceFaces, targetFaces, out err)` takes the same by-value
+  VARIANT arrays (`new object[] { new DispatchWrapper(face) }`) as the loads; `ContactSetCount` goes up by one and `err`
+  is 0. Source and target must be faces of different bodies (target faces only). `type` uses
+  `swsContactSetTypeStaticNonLinear_e`: 0 no penetration, 1 bonded, 3 free; on frequency/buckling studies bonded is
+  `swsContactTypeBonded` (0), while static/nonlinear/thermal use 1. Two stacked bars with a no-penetration set between them
+  bend 3–5× as much as bonded (about four times by beam theory). On converted weldment bodies, bonded sets on touching
+  planar face pairs (coplanar, opposite normals, overlapping extents) connect the solids (see Weldments above).
 - **Nonlinear statics and reports** (VERIFIED). A nonlinear study (type 5) takes the static fixtures and loads; its
-  `StressRange` / `DisplacementRange` are step 1 (1 % of the load): read `GetMinMaxStress(VON, 0, n, null, units, out e)` and
-  `GetMinMaxDisplacement(URES, n, null, units, out e)` at `n = GetMaximumAvailableSteps()`. `ICWStudy.GenerateReport(folder,
-  name, false)` returns 0 on success (1 is a wrong path, despite SOLIDWORKS' example testing for 1) and writes
-  `<folder>/<document>-<name>.docx`.
-- **FeatureWorks** (VERIFIED). Load `<SOLIDWORKS>\fworks\fworks.dll`, `GetAddInObject("FeatureWorks.FeatureWorksApp")` as
-  `IFeatureWorksApp`, make the part the active document (otherwise it recognizes nothing), `RecognizeFeatureAutomatic(
-  (short)options)` returns the count, `CreateFeatures((short)options)`.
-- **Motion studies: results UNRESOLVED.** `GetMotionStudyManager().CreateMotionStudy()`, `StudyType` 4 or 2,
-  `SetDuration`, a motor from `CreateDefinition(swFmAEMRotationalMotor)` with `DirectionReference` and `Location` both the
-  face from `GetSelectedObject6` (direction alone moves nothing), `ConstantSpeedMotor(rpm)`, `CreateFeature`,
-  `Calculate()` all succeed and the component turns. But `SetTime` + transforms gave inconsistent angles,
-  `GetCMPosition` returns a `MathVector` (zeros for Basic Motion, the final position for Motion Analysis), and
-  `ICosmosMotionStudyResults.GetValues` (entities selected before `Calculate`, typed `IEntity[]`) gave a constant centre
-  of mass and a zero motor torque under gravity.
-## 19. Reading a saved Simulation study (sim_study, VERIFIED 2026-12-30)
+  `StressRange` / `DisplacementRange` are step 1 (1 % of the load): read `GetMinMaxStress(VON, 0, n, null, units, out e)`
+  and `GetMinMaxDisplacement(URES, n, null, units, out e)` at `n = GetMaximumAvailableSteps()`.
+  `ICWStudy.GenerateReport(folder, name, false)` returns 0 on success (1 is a wrong path, despite SOLIDWORKS' example
+  testing for 1) and writes `<folder>/<document>-<name>.docx`.
+- **Untested API inventory (2025 interop).** Loads and boundary conditions not exercised: `AddCentrifugalForce`,
+  `AddBearingLoad`, `AddRemoteLoad`, `AddPrescribedDisplacement`, `AddRadiation`; connectors: `AddBoltConnector`,
+  `AddPinConnector`, `AddSpringConnector`, `AddBearingConnector`, `AddRigidConnector`, `AddSpotWeldConnector`,
+  `AddEdgeWeldConnector`; `ICWMesh.ApplyMeshControl`, `ICWContactManager.FindTouchingFacePairs`; result members
+  `GetMinMaxFactorOfSafety2`, `GetConnectorForces2`, `GetContactForcesAndFriction`, `CreateStressHotSpotPlot`; plot
+  members `SetFOSPlot`, `GetResultsProbeManager`. Verified above: `GetResonantFrequencies`,
+  `GetBucklingLoadFactors`, `GetMinMaxThermal`, `CreatePlot` and `SetModeShape`.
+
+### Reading a saved Simulation study (sim_study, VERIFIED 2026-12-30)
 Checked live on an existing weldment frame part (`SIM001_Frame_12_V1.SLDPRT`, study `Torsional Stiffness 01`: static
 study with 2 forces, 1 fixed fixture, 95 beam bodies and 1 solid body) and on studies created by `sim_static`/`sim_run`.
 - **Study handle.** `GetAddInObject("SldWorks.Simulation")` -> `.CosmosWorks.ActiveDoc.StudyManager.GetStudy(i)` (the
@@ -1077,7 +1022,7 @@ study with 2 forces, 1 fixed fixture, 95 beam bodies and 1 solid body) and on st
   `FrictionValue`. `ContactComponentCount` / `GetContactComponentAt(i)`: `ContactName`, `ContactComponentType`
   (`swsContactType_e`), `Option`, `GlobalContact2`, `IncludeFriction2`, `State`, `IncludeClearance2`. The frame study
   has no local sets and 1 component `Globální interakce` (global interaction: type 0 bonded, option 1 incompatible
-  mesh, `GlobalContact2` true) - read-only inspection only; setting contacts remains as in section 14.
+  mesh, `GlobalContact2` true) - read-only inspection only; setting contacts is described in §14 above.
 - **Static options.** `ICWStaticStudyOptions`: `SolverType` (`swsSolverType_e`, 0 = automatic), `LargeDisplacement2`,
   `UseSoftSpring2`, `UseInertialRelief2`, `UseInPlaneEffect2`, `IncludeGlobalFriction2`, `NoPenetration2`,
   `ComputeFreeBodyForce2` (true by default), all bool getters.
@@ -1085,3 +1030,85 @@ study with 2 forces, 1 fixed fixture, 95 beam bodies and 1 solid body) and on st
   RotationUnit` and `ICWContactComponent.BondingFormulation` are write-only. `ICWContactSet`/`ICWContactComponent`/
   `ICWLoadsAndRestraints` objects can be read without activating the study; the managed RCWs work with the embedded
   interop exactly like the creation calls (no `dynamic`).
+
+## 15. VBA engine facts (for `vba_run`)
+- **Format and runner.** `RunMacro2(path, module, proc, 0, out err)` runs plain-text `.swb` files written in SolidWorks
+  BASIC.
+- **Compile and syntax errors are SILENT:** nothing runs, there's no dialog, and the error is 0.
+- **Runtime errors** without a handler open a modal "Microsoft Visual Basic" dialog (Continue/End/Debug/Help).
+- **Reserved names:** `Log`, `Imp`, `Eqv` and `Mod` break silently as identifiers.
+- **Encoding.** The file is read in cp1252; non-Latin-1 characters become `?` (use `Chr(216)` for Ø).
+- **Coding rules.** Declare variables `As Object/Variant/Double/Long/String/Boolean` and use numeric enum values.
+  `Environ("TEMP")` and `Array()` work.
+- **Late binding** exposes only the default interface (ellipse methods give error 438). `face.Select4` and line
+  `GetStartPoint2` work.
+- **Locale.** `Print` and `Format` use the decimal comma; `Str()` uses a dot (and drops the leading zero: `.025`).
+- **A macro can wedge the engine** (seen 2026-10-22). After a macro created an assembly, called `AddComponent5`, and
+  assigned an object to `comp.Transform2` without `Set`:
+  - `RunMacro2` returned while that macro still held its output file open;
+  - from then on **every** `RunMacro2` returned False with error 0, and nothing ran;
+  - `GetCurrentMacroPathName` raised `RPC_E_SERVERFAULT`.
+
+  Recovery: reset the VBA project or restart SOLIDWORKS. `vba_run` detects this with a canary macro and says so,
+  instead of reporting a syntax error. Always use `Set` for object assignments.
+- **The engine can also be wedged before any macro ran** (seen 2026-10-24). In a session restarted before a live-test
+  run that uses no VBA, the first `vba_run` found the canary failing. Closing SOLIDWORKS then crashed it ("SOLIDWORKS
+  Error Report", `SLDEXITAPP.exe`, fault module `vbe7`). While that report window is open, starting SOLIDWORKS fails
+  with `CO_E_SERVER_EXEC_FAILURE` (0x80080005): the report has to be closed first (it offers to send the report, so a
+  person decides). Cause unknown; open item T0.9 in [ROADMAP.md](../ROADMAP.md).
+- `Print #` output is ANSI. The `vba_run` wrapper's `Echo` escapes non-ASCII characters as `\uXXXX`, and string
+  literals with non-ASCII characters are rewritten to `ChrW()`, so the macro file is pure ASCII.
+
+## 16. Win32 dialog handling
+- **Discovery.** SolidWorks dialogs are top-level `#32770` windows owned by the SLDWORKS.exe process.
+- **Pressing buttons.** `PostMessage(dialog, WM_COMMAND, GetDlgCtrlID(button), buttonHwnd)` works without focus;
+  `BM_CLICK` does not. For owner-drawn dialogs such as Modify, send `WM_COMMAND(IDOK=1 / IDCANCEL=2)`.
+- **Seen in testing:**
+  - `Microsoft Visual Basic` (run-time error: Continue/End/Debug/Help);
+  - `Modify` (dimension);
+  - `Simulation` ("Do you want to save Simulation data?", Yes/No).
+
+## 17. Add-ins and extended APIs
+
+The recipes above are the core API. This section covers the installed add-ins: how they are reached, the verified
+add-in recipes and the remaining survey. Names were checked against SOLIDWORKS 2025's help and interop assemblies
+(survey of 2026-10-24); behaviour is **UNVERIFIED** unless marked VERIFIED. Setup and configuration are in
+[USAGE.md § Configuration](USAGE.md#configuration), troubleshooting in [USAGE.md § Troubleshooting](USAGE.md#troubleshooting),
+and open work in [ROADMAP.md](../ROADMAP.md). Simulation and Costing recipes live in §14 and §12.
+
+- **Where.** The help is `<SOLIDWORKS>\api\*.chm` (core, Simulation `cworksapi`, Costing, Motion, Utilities, DimXpert,
+  FeatureWorks, Design Checker, Inspection, Toolbox, Routing, Visualize, 3D printing, Document Manager, PDM, eDrawings,
+  Sustainability); the interop assemblies are in `api\redist`.
+- **On the test machine (historical survey).** Premium 2025 SP5 since 0.1.1; the product survey was made on Premium 2025
+  SP1.2. Installed products: CAM, Flow Simulation, Plastics, Inspection, Visualize, Electrical, Composer, PDM, Manage and
+  eDrawings. The SOLIDWORKS folder also holds Toolbox, Utilities (`sldutils`), DFMXpress, DriveWorksXpress, FloXpress,
+  ScanTo3D, FeatureWorks (`fworks`), Design Checker (`dsgnchk`), the Animator and the ray-trace renderer
+  (`sldraytracerenderu.dll`).
+- **Add-in loading and ids.** `ISldWorks.LoadAddIn(path)` returns 0 (`swSuccess`) or already-loaded when OK;
+  `GetAddInObject(progId)` returns the API object and `UnloadAddIn(path)` unloads it. Simulation is
+  `{081FC34C-496D-42E2-8A3D-E885172C6BCB}` (`Simulation\cosworks.dll`, progId `SldWorks.Simulation`); SOLIDWORKS CAM is
+  `{CCAC6208-0E19-6455-2022-2025CEB541FA}` (`SOLIDWORKS CAM\cwaddinu.dll`). Start-up flags live in
+  `HKCU\SOFTWARE\SolidWorks\AddInsStartup`; this server never writes them (it uses `LoadAddIn`/`UnloadAddIn`).
+- **FeatureWorks** (VERIFIED). Load `<SOLIDWORKS>\fworks\fworks.dll`, get
+  `GetAddInObject("FeatureWorks.FeatureWorksApp")` as `IFeatureWorksApp`, make the part the active document (otherwise it
+  recognizes nothing), call `RecognizeFeatureAutomatic((short)options)` (returns the count), then
+  `CreateFeatures((short)options)`.
+- **Motion** (`swmotionstudy`, results UNRESOLVED). `IModelDocExtension.GetMotionStudyManager` → `IMotionStudyManager` →
+  `IMotionStudy`, with results and plots (`IMotionStudyResults`, `IMotionPlotFeatureOutput`) and AVI output
+  (`IAVIParameter`). `GetMotionStudyManager().CreateMotionStudy()`, `StudyType` 4 or 2, `SetDuration`, a motor from
+  `CreateDefinition(swFmAEMRotationalMotor)` with `DirectionReference` and `Location` both the face from
+  `GetSelectedObject6` (direction alone moves nothing), `ConstantSpeedMotor(rpm)`, `CreateFeature`, and `Calculate()`
+  all succeed and the component turns. But `SetTime` + transforms gave inconsistent angles, `GetCMPosition` returns a
+  `MathVector` (zeros for Basic Motion, the final position for Motion Analysis), and `ICosmosMotionStudyResults.GetValues`
+  (entities selected before `Calculate`, typed `IEntity[]`) gave a constant centre of mass and a zero motor torque under
+  gravity.
+- **Other add-in APIs (2025 interop, not exercised).** Utilities (`gtswutilities`): `IUtilities` → `ICompareDocument`,
+  `ICompareFeature`, `ICompareGeometry` (`CompareGeometry3`, `SaveCompareVolumeResults`), `IGeometryAnalysis`,
+  `IThicknessAnalysis`, `IPowerSelect`, `IFeaturePaint`, `IFindReplaceAnnotations`. Design Checker `ISWDesignCheck`;
+  Inspection (`IInspectionAddinMgr`, `IInspectionProject`, characteristics and balloon settings); Visualize
+  (`IVisualizeAddin`, render options); 3D printing `ISw3DPrinter`; Sustainability
+  `IModelDocExtension.GetSustainability`. No API was found for DFMXpress or Smart Fasteners. Toolbox has no insertion API
+  (see §8).
+- **Other 2025 core API names (survey only, not exercised).** `IBomTableAnnotation.SaveAsExcel`,
+  `ITableAnnotation.SaveAsText2`, `InsertBreakHorizontal`, `InsertSplitLineSil`, `IConfiguration.GetCutListItems`,
+  `InsertMoldShutOffSurface`, `InsertFamilyTableNew`, `IHoleSeriesFeatureData`, `EditPart2`, `InsertNewVirtualPart`.

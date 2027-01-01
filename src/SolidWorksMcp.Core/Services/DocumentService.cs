@@ -41,7 +41,7 @@ public sealed class DocListResult : ToolResult
     public string? Target { get; init; }
 }
 
-/// <summary>Creating, listing, activating, saving and closing documents (with the ownership rules of design §3.6).</summary>
+/// <summary>Creating, listing, activating, saving and closing documents (with the ownership rules of design §3.7).</summary>
 public sealed class DocumentService(SwSession session)
 {
     // ------------------------------------------------------------------ new

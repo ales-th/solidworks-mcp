@@ -1,6 +1,6 @@
 ---
 name: solidworks-mcp
-description: Model, inspect, edit, assemble, detail, export and simulate in SOLIDWORKS through the solidworks-mcp server (tools named sw_*, doc_*, sketch_*, feature_*, body_*, surface_*, sheetmetal_*, asm_*, drw_*, sim_*, face_list, edge_list, model_*, view_screenshot, ref_*, material_*, …). Use it whenever the user wants something built, measured, changed, exported or checked in SOLIDWORKS — "make a bracket", "add M5 clearance holes", "fillet the outer edges", "model a spring", "make a sheet-metal bracket", "assemble these parts", "make a drawing with dimensions", "export a STEP", "how heavy is this part", "will it hold 100 N". Read it before the first call: it explains units, coordinates, how to reference geometry, document ownership and how to recover from errors.
+description: Model, inspect, edit, assemble, detail, export and simulate in SOLIDWORKS through the solidworks-mcp server (tools named sw_*, doc_*, sketch_*, feature_*, body_*, surface_*, sheetmetal_*, weldment_*, asm_*, drw_*, sim_*, model_*, face_list, edge_list, view_screenshot, ref_*, material_*, config_*, prop_*, …). Use it whenever the user wants something built, measured, changed, exported or checked in SOLIDWORKS — "make a bracket", "add M5 clearance holes", "fillet the outer edges", "model a spring", "make a sheet-metal bracket", "assemble these parts", "make a drawing with dimensions", "export a STEP", "how heavy is this part", "will it hold 100 N". Read it before the first call: it explains units, coordinates, how to reference geometry, document ownership and how to recover from errors.
 ---
 
 # Driving SOLIDWORKS with solidworks-mcp
@@ -76,7 +76,7 @@ view_screenshot
 **Mirroring.** `feature_mirror {features:["Cut-Extrude1"], plane:{name:"right"}}` mirrors features. Mirror whole bodies
 with `feature_mirror {bodies:[{id:"B2"}], plane:{name:"right"}}` (solid or surface bodies; separate copies, originals
 stay); add `merge:true` to fuse mirrored solids with bodies they touch or overlap (every mirrored solid must touch, and
-surfaces can't merge). The checks name the new bodies; for a new mirrored part file use `part_derive {kind:"mirror"}`.
+surfaces can't merge). The checks name the new bodies; for a new mirrored part file use `part_derive {kind:"mirror", plane:{name:"right"}}`.
 
 **Changing a user's part.**
 1. `doc_list` to find the document.
@@ -88,12 +88,13 @@ surfaces can't merge). The checks name the new bodies; for a new mirrored part f
 
 **Exporting.** Save native files with `doc_save {mode:"as", path:"bracket.sldprt"}`. Relative paths go under
 Documents\solidworks-mcp. Export with `model_export {path:"bracket.step"}` (STEP AP214 by default; also IGES, STL, 3MF,
-Parasolid and more). Existing files need `overwrite:true`. `doc_open` imports STEP/IGES/Parasolid/STL as a new part.
+Parasolid and more). Existing files need `overwrite:true`. `doc_open` imports STEP/IGES/Parasolid/SAT/STL as a new part
+(or assembly); `.sldlfp` opens as a part.
 To hand a design over or branch it, `doc_pack {folder:"bracket_rev2", suffix:"_rev2"}` copies the saved document with every file
 it references (and their drawings), the copies pointing at each other (files under the Windows temp folder can't be packed).
 A release in one call: `model_export_all {}` on the saved assembly or part writes a STEP of every model, a PDF of each
-drawing saved next to its model under the same name, a flat DXF of each sheet-metal part and the BOM (CSV) into
-`<name>_release`; what it couldn't make is listed with the reason.
+drawing saved next to its model under the same name, and a flat DXF of each sheet-metal part into `<name>_release`;
+an assembly also gets the BOM (CSV); a part skips the BOM, and anything it couldn't make is listed with the reason.
 
 **Editing an imported (or any) body directly.** An imported STEP has no features to edit, so change its faces:
 - `face_edit {op:"delete", faces:[{where:{surface:"cylinder", radiusMm:3}, expect:4}]}` removes holes, fillets or bosses
@@ -112,8 +113,8 @@ drawing saved next to its model under the same name, a flat DXF of each sheet-me
 
 **Sheet metal.** Sketch a closed outline, then `sheetmetal_base_flange {thicknessMm:2, bendRadiusMm:1}`. Add bends
 with `sheetmetal_edge_flange`; for walls around corners (or all round, a tray) use one `sheetmetal_miter_flange
-{edges:[…edges of the top face that meet end to end…], lengthMm:10}` (the walls go up from the face whose edges you
-pick, mitered where they meet); fold edges back with `sheetmetal_hem {edges:[…], lengthMm:8}` (closed by default; open needs
+{edges:[…edges of the top face that meet end to end…], lengthMm:10}` (the walls extend along the selected face's
+outward normal; pick edges of the top face or the bottom face, not both; mitered where they meet); fold edges back with `sheetmetal_hem {edges:[…], lengthMm:8}` (closed by default; open needs
 `gapMm`, teardrop and rolled `radiusMm`), bend the plate along a line with `sheetmetal_bend {fromMm:[x,y,z], toMm:[x,y,z],
 angleDeg:90}` (the larger side stays unless you give `fixedAtMm`), check the blank with `sheetmetal_flatten {flat:true}`,
 save the part, then
@@ -170,12 +171,13 @@ legsMm:[50,50]}` and `{kind:"bead", faces:[…], faces2:[…], sizeMm:4}` (a wel
    screw (`standard:"ISO 4017"` for hex head) in each hole, with washers and a nut on the far side, mated concentric and
    seated. Each point is the hole's centre on the face the head sits on (in a counterbore, its floor). With a nut,
    `lengthMm` can be left out (the shortest standard screw standing two threads past it); blind holes report the tip
-   clearance. Other standard parts as files for `asm_insert`: `hardware_part {standard:"ISO 4032", size:"M8"}` (nuts,
-   ISO 7089 washers, ISO 8734 dowel pins `{size:"6", lengthMm:20}`, ISO 15 bearings `{size:"6204"}` as envelopes). They
+   clearance. Other standard parts as files for `asm_insert`: `hardware_part {standard:"ISO 4032", size:"M8"}` (nuts),
+   `{standard:"ISO 7089", size:"M8"}` (washers), `{standard:"ISO 8734", size:"6", lengthMm:20}` (dowel pins) and
+   `{standard:"ISO 15", size:"6204"}` (bearings, as simplified envelopes). They
    go to Documents\solidworks-mcp\hardware and are reused; asm_bom lists them by their ISO designation.
 10. Structure: `asm_structure {kind:"form", components:["bolt-1","nut-1"], saveTo:"fastening.sldasm"}` groups components
    into a subassembly; `{kind:"dissolve", components:["fastening-1"]}` undoes it. A light version for big assemblies:
-   `config_add {kind:"speedpak"}`. To look inside: `view_screenshot {section:{name:"front"}}` cuts the image (only).
+   `config_add {name:"speedpak", kind:"speedpak"}` (the name is ignored). To look inside: `view_screenshot {section:{name:"front"}}` cuts the image (only).
 
 **Drawings.**
 1. Save the part or assembly.
@@ -184,18 +186,18 @@ legsMm:[50,50]}` and `{kind:"bead", faces:[…], faces2:[…], sizeMm:4}` (a wel
    on the model's dimensions with `dimension_tolerance_set {tolerances:[{name:"D1@Sketch1", type:"bilateral", upper:0.1,
    lower:-0.05}]}` (also `symmetric`, `limit`, `basic`, or fits `{type:"fit", hole:"H7", shaft:"g6"}`), so the drawing shows
    them; a drawing's own dimension (the name `drw_dimension_add` returns) takes one the same way with `doc` = the drawing.
-   Hole Wizard holes get `drw_dimension_add {kind:"hole_callout", a:{type:"edge", at:[…]}}` (size and depth).
+   Hole Wizard holes get `drw_dimension_add {kind:"hole_callout", view, a:{type:"edge", at:[…]}}` (size and depth).
 4. GD&T and symbols on model edges: `drw_annotation_add {kind:"datum", view, at:{type:"edge", at:[x,y,z]}, label:"A"}`,
-   `{kind:"gtol", characteristic:"position", tolerance:"0.1", diameter:true, material:"mmc", datums:["A"], at:…}`,
-   `{kind:"surface_finish", roughness:"1.6", at:…}` or a `balloon` (after `drw_bom_add`; without `at`, one per part of the
-   view). Each is placed beside its edge unless you pass `atMm`. Tables: `drw_table_add {kind:"hole", view}` (X/Y of every
+   `{kind:"gtol", view, characteristic:"position", tolerance:"0.1", diameter:true, material:"mmc", datums:["A"], at:…}`,
+   `{kind:"surface_finish", view, roughness:"1.6", at:…}` or `{kind:"balloon", view}` (after `drw_bom_add`; without `at`,
+   one per part of the view). Each is placed beside its edge unless you pass `atMm`. Tables: `drw_table_add {kind:"hole", view}` (X/Y of every
    hole from the face's lower-left corner, or from `origin`) and `{kind:"revision", revisions:["First release"]}`.
 5. Add `drw_view_section`, `drw_view_detail`, `drw_note_add`, and `drw_bom_add` for assemblies. `drw_info` lists the
    views with their positions. Sheet metal: `drw_view_add {kind:"flat_pattern", model:"bracket.sldprt"}` (the blank, with
    bend lines; it reports the blank's size). Angled faces: `drw_view_add {kind:"auxiliary", parent, edge:{type:"edge",
    at:[…]}}`. Long parts: `drw_view_edit {kind:"break", view, lines:"vertical", fromMm, toMm}` (sheet mm); a look inside:
    `{kind:"broken_out", view, centerMm, radiusMm, depthMm}`. Weldments: `drw_table_add {kind:"cut_list", view}` and
-   `drw_annotation_add {kind:"weld", weld:"fillet", size:"a5", length:"50", side:"both", at:…}`. More sheets:
+   `drw_annotation_add {kind:"weld", view, weld:"fillet", size:"a5", length:"50", side:"both", at:…}`. More sheets:
    `drw_sheet_add {size:"a4"}` (it becomes current); `drw_sheet_setup {sheet:"Sheet1"}` goes back.
 6. `model_export {path:"bracket.pdf"}` (or .dwg/.dxf).
 
@@ -206,8 +208,8 @@ compares with another revision (an open document or a file, opened read-only): v
 the features only one has and every changed dimension. `model_cost {lotSize:50}` gives a SOLIDWORKS Costing estimate of a
 single-body part with a material (material, manufacturing, setup and totals in the template's currency).
 
-**More modelling.** Engrave or emboss a mark: `sketch_start` on the face, `sketch_add [{kind:"text", text:"SN 001",
-at:[x,y], heightMm:5}]`, then `feature_extrude {cut:true, depthMm:0.5}`. Legacy 2D data: `sketch_import {path:"plate.dxf",
+**More modelling.** Engrave or emboss a mark: `sketch_start` on the face, `sketch_add {entities:[{kind:"text", text:"SN 001",
+at:[x,y], heightMm:5}]}`, then `feature_extrude {cut:true, depthMm:0.5}`. Legacy 2D data: `sketch_import {path:"plate.dxf",
 on:{name:"front"}, units:"mm"}` makes a sketch with the drawing's coordinates; extrude it. A load or fixture region on part
 of a face: sketch its outline and `feature_split_line {faces:[{at:[x,y,z]}]}`. Fillets beyond constant ones:
 `feature_fillet {kind:"variable", edges:[…one edge…], radiiMm:[2,6], startAt:[x,y,z]}`, `{kind:"face", faces:[…],
@@ -241,24 +243,26 @@ dumb body into features you can change with `dimension_set`.
 supplier's grade): `material_add {name:"S355J2", densityKgM3:7850, elasticModulusGpa:210, poissonRatio:0.3, yieldMpa:355,
 tensileMpa:510}`, then `material_set {name:"S355J2", database:"solidworks-mcp"}`; simulations use its values.
 
-**Stress check.** Add `convergence:true` to check the mesh is fine enough (3 meshes; converged under 2 %), and
+**Stress check.** Add `convergence:true` to check mesh convergence: 3 meshes, each element size /1.5; `converged` means max displacement changed <2%, while stress change is reported separately and warned above 10% when displacement has settled. Set
 `contacts:[{kind:"no_penetration", source:[faces], target:[faces]}]` where parts may slide or lift instead of being
 bonded; `nonlinear:true` for large deflections; `reportPath:"bracket_report"` writes SOLIDWORKS' Word report. `sim_static {material:"AISI 1020", fixedFaces:[{at:[0,5,5]}],
 loads:[{kind:"pressure", faces:[{at:[50,10,5]}], valueMpa:0.1}]}` meshes, solves and returns the maximum von Mises
 stress (MPa), displacement (mm) and factor of safety. It can take minutes; the study is deleted afterwards unless
 `keepStudy:true`. Explain to the user that this is a linear static estimate. Self-weight: `{kind:"gravity",
 direction:"-y"}` (valueG, default 1); supports that only stop motion normal to a flat face: `fixtures:[{kind:"roller",
-faces:[…]}]`, a cut model's symmetry plane `{kind:"symmetry"}`, a pin hole `{kind:"hinge"}` (cylindrical faces).
+faces:[…]}]`, a cut model's symmetry plane `{kind:"symmetry", faces:[…]}`, a pin hole `{kind:"hinge", faces:[…]}`
+(cylindrical faces); every fixture needs non-empty `faces`.
 Vibration: `sim_run {type:"frequency", fixedFaces:[…], modes:5}` gives the natural frequencies (Hz; without fixtures six
 rigid-body modes come first). Buckling: `sim_run {type:"buckling", fixedFaces:[…], loads:[…the compressive load…]}`
 gives the load factor: the load times it buckles the part (below 1, the load already does). Heat: `sim_run
 {type:"thermal", thermal:[{kind:"temperature", faces:[…], temperatureC:80}, {kind:"convection", faces:[…],
-coefficientWm2K:25, ambientC:20}]}` (also heat_power, heat_flux) gives the steady-state temperatures and heat flux. To show
-a result, run with `keepStudy:true`, then `sim_plot {result:"von_mises"}` (or displacement, mode with `mode`, temperature)
-returns the plot as an image; `sim_delete` removes the kept studies. Assemblies work the same way, with faces given per
+coefficientWm2K:25, ambientC:20}]}` (also `heat_power` with `powerW`, and `heat_flux` with `fluxWm2`) gives the steady-state temperatures and heat flux. To show
+a result, run with `keepStudy:true`, then `sim_plot {result:"von_mises"}` (or displacement, mode with `mode`, temperature, heat_flux)
+returns the plot as an image; `sim_study {}` inspects one saved study's setup read-only; `sim_delete` removes the kept studies. Assemblies work the same way, with faces given per
 component (`{component:"bracket-1", at:[…]}` in the part's own coordinates); each part needs its own material (set with
 material_set on the part), and touching parts are bonded.
 
 ## More help
-- `sw_help` explains the conventions and gives step-by-step recipes for common parts.
-- The full tool list with parameters is in `docs/tools.md` of the solidworks-mcp repository.
+- `sw_help` explains the conventions and gives step-by-step recipes for common parts; `sw_help {topic:"tools"}` lists
+  every enabled tool with its parameters, generated from the server catalog.
+- The repository also keeps `docs/tools.md`, though it need not accompany an installed skill.

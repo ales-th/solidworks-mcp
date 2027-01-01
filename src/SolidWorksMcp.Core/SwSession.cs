@@ -171,7 +171,7 @@ public sealed class SwSession : IDisposable
                         "If SOLIDWORKS is running again, the next call re-attaches automatically.", ex);
                 }
                 throw new SwException(ErrorCodes.EntityStale, "An object used by this call no longer exists (its document was closed or rebuilt).",
-                    "List again (doc_list / face_list / feature_tree) and retry with current references.", ex);
+                    "List again (doc_list / face_list / feature_list) and retry with current references.", ex);
             }
             catch (Exception ex) when (ComArgs.IsRejected(ex))
             {

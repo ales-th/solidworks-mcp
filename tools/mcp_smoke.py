@@ -7,7 +7,8 @@
 
 Exits non-zero on any failed check. Protocol checks: initialize (2025-06-18) returns instructions and server info,
 tools/list conventions (descriptions, all four annotations, camelCase parameters, size budget), argument validation
-errors come back as isError with a code, unknown tools as JSON-RPC errors.
+errors come back as isError with a code, unknown tools as JSON-RPC errors. The script currently checks only the
+2025-06-18 initialize pass; a 2026-07-28 pass (docs/mcp-sdk-notes.md §11) is still a future gap.
 
 Scenarios are the golden workflows of DESIGN 6.4, each with a call budget (setup calls that only build input files,
 such as the saved parts an assembly needs, are not counted). They create and close their own documents and delete
@@ -288,7 +289,7 @@ def main() -> int:
     with McpClient(exe) as c:
         protocol(c)
         # Drawing first: in a session that already did other modeling, SOLIDWORKS sometimes stops adding model
-        # dimensions and center marks until it is restarted (README, known issues).
+        # dimensions and center marks until it is restarted (docs/USAGE.md#known-issues).
         scenarios = {"drawing": scenario_drawing, "plate": scenario_plate, "enclosure": scenario_enclosure,
                      "edit": scenario_edit, "assembly": scenario_assembly, "sheetmetal": scenario_sheetmetal}
         for name in (list(scenarios) if scenario == "all" else (scenario.split(",") if scenario else [])):

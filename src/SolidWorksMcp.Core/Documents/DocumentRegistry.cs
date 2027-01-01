@@ -4,7 +4,7 @@ using SolidWorks.Interop.sldworks;
 
 namespace SolidWorksMcp.Core.Documents;
 
-/// <summary>Write permission class of an open document (design §3.6).</summary>
+/// <summary>Write permission class of an open document (design §3.7).</summary>
 public enum DocClass
 {
     /// <summary>Created, imported, or opened (not already open) by this server: full access.</summary>

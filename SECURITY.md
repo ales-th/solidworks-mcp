@@ -4,7 +4,10 @@ solidworks-mcp runs locally and drives the user's SOLIDWORKS with the user's rig
 - **Prompt injection.** Text from models, properties, file names or the web can steer an agent. `vba_run` is
   therefore off by default and marked as requiring user interaction.
 - **Destructive file or document operations.** The server's ownership and path policies are designed to prevent these
-  (see docs/DESIGN.md §3.7 and §3.11).
+  (see [docs/DESIGN.md](docs/DESIGN.md) §3.7 and §3.11).
+
+User safety guidance and hardening options (read-only mode, write roots, network paths, VBA) are in
+[`README.md`](README.md) and [`docs/USAGE.md`](docs/USAGE.md#configuration).
 
 Please report vulnerabilities privately through GitHub's "Report a vulnerability" (Security tab) rather than in a
 public issue. Include the server version, the SOLIDWORKS version and a minimal reproduction. Expect a reply within a

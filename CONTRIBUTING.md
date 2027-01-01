@@ -1,17 +1,19 @@
 # Contributing to solidworks-mcp
 
-Thanks for helping. This file states the rules every tool follows. The plan of record is
-[`docs/DESIGN.md`](docs/DESIGN.md). Verified SolidWorks API recipes are in
+Thanks for helping. This file is the developer workflow and states the rules every tool follows. User quickstart and
+runtime requirements are in [`README.md`](README.md); user configuration, troubleshooting and known issues are in
+[`docs/USAGE.md`](docs/USAGE.md). [`docs/DESIGN.md`](docs/DESIGN.md) is the design and architecture reference; the
+backlog and release plan are in [`ROADMAP.md`](ROADMAP.md). Verified SolidWorks API recipes are in
 [`docs/solidworks-api-notes.md`](docs/solidworks-api-notes.md), and the MCP SDK's behaviour is in
 [`docs/mcp-sdk-notes.md`](docs/mcp-sdk-notes.md).
 
 ## Prerequisites
-- Windows 10/11 x64, the .NET 11 SDK, and git.
-- A SOLIDWORKS installation (tested: 2025 SP5 since 0.1.1; 0.1.0 used 2025 SP1.2) to build Core, the Server and the live tests.
+- Meet the requirements in [`README.md`](README.md): Windows 10/11 x64, the .NET 11 SDK, git, and SOLIDWORKS.
+  Runtime testing is on SOLIDWORKS 2025 SP5; other versions are untested. A SOLIDWORKS installation is required to
+  build Core, the Server and the live tests; the offline unit tests (`tests/SolidWorksMcp.UnitTests`) build without it.
   - The interop assemblies come from `<SOLIDWORKS>\api\redist`. The build finds them through `SOLIDWORKS_DIR` or the
-    registry.
+    registry (it probes SOLIDWORKS 2026–2023 registry keys before falling back to the default install folder).
   - **Never commit them**, typelib dumps or API-help text. `tools/check_repo.py` enforces this.
-- The offline unit tests (`tests/SolidWorksMcp.UnitTests`) build without SOLIDWORKS.
 
 ```powershell
 dotnet build                                   # everything (needs SOLIDWORKS installed)
@@ -19,11 +21,13 @@ dotnet test --project tests/SolidWorksMcp.UnitTests
 dotnet test --project tests/SolidWorksMcp.LiveTests            # contract and offline tests; live tests are skipped
 $env:SWMCP_LIVE_TESTS=1; dotnet test --project tests/SolidWorksMcp.LiveTests   # live, with SOLIDWORKS running
 src/SolidWorksMcp.Server/bin/Debug/net11.0-windows/solidworks-mcp.exe --check-catalog
+src/SolidWorksMcp.Server/bin/Debug/net11.0-windows/solidworks-mcp.exe --tools-md docs/tools.md   # regenerate docs/tools.md
 python tools/mcp_smoke.py src/SolidWorksMcp.Server/bin/Debug/net11.0-windows/solidworks-mcp.exe [--scenario plate]
 ```
 
 Live tests drive your real SOLIDWORKS. They create and close their own documents, and refuse to start while a document
-has unsaved changes. Save your work first.
+has unsaved changes. Save your work first. Setting `SWMCP_TEST_ALLOW_USER_DOCS=1` bypasses that unsaved-document guard
+for `SWMCP_LIVE_TESTS=1` runs; the suite still fails if a pre-existing user document is modified or closed.
 
 ## Where code goes (one area = three files)
 | What | File |
@@ -60,12 +64,14 @@ Templates to copy: `FeatureService.cs` + `FeatureTools.cs` + `M0LiveTests.cs`. S
 6. **Verify, or it didn't happen.**
    - A feature tool takes `Snapshot.Take(doc)` before the change and calls `FeatureVerifier.Check(ctx, doc, before,
      new FeatureSpec(tool, types, VolumeRule.X), intent)` after it.
-   - The intent checks are the Tier-B checks (DESIGN §3.12).
+   - The intent checks are the Tier-B checks ([docs/DESIGN.md](docs/DESIGN.md) §3.12).
    - Return `FeatureVerifier.Result(…)`.
    - A failure rolls back automatically. Never report success without evidence.
    - Non-feature tools read back what they set: the value, the name, the file header.
 7. **Errors.** Throw `SwException(ErrorCodes.X, message, hint)`. The message says what happened, and the hint says what
-   to do next. Validate arguments before any COM call, and keep error text under about 1,000 characters.
+   to do next. Validate arguments before any COM call. Keep the message and hint concise so the hint is not clipped;
+   `ToolErrorFilter` hard-clips the formatted `CODE: message Hint: hint` text at 4,000 characters
+   (`src/SolidWorksMcp.Server/Hosting/ToolErrorFilter.cs`).
 8. **Preferences and files.** System preferences change only through `ctx.SystemPrefs()` and allow-listed ids in
    `Prefs/SystemPrefIds.cs`. File paths go through `ctx.Paths.ForWrite / ForRead`, which handle overwrite and backups.
 9. **Recipes.** Follow `docs/solidworks-api-notes.md`. If you discover something new and verify it live, add it there
@@ -92,5 +98,7 @@ Templates to copy: `FeatureService.cs` + `FeatureTools.cs` + `M0LiveTests.cs`. S
   test that no allow-listed preference changed, no dialog stayed open and nothing leaked.
 - Pure logic goes in an interop-free file and gets an offline unit test (linked into `SolidWorksMcp.UnitTests`).
 
-## Commits
+## Docs and commits
+- Regenerate `docs/tools.md` with the `--tools-md docs/tools.md` command above after changing tool names, descriptions
+  or parameters. Keep `README.md`, `docs/USAGE.md` and the skill in step with behaviour changes.
 - Small commits with a clear message. Run `python tools/check_repo.py` before pushing.

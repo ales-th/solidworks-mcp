@@ -72,8 +72,9 @@ public sealed class DocumentTools(SwSession session)
         }, cancellationToken), progress, "doc_pack");
 
     [McpServerTool(Name = "doc_close", Title = "Close document", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
-    [Description("Closes a document this server owns (or the user allowed). A document with unsaved changes needs save=true or discard=true " +
-                 "(discard only for documents this server created). The user's own documents are never closed.")]
+    [Description("Closes a document this server owns or an adopted user document (allowed with doc_activate allowEdit=true). Foreign user " +
+                 "documents are never closed. An owned document with unsaved changes needs save=true or discard=true; a user's unsaved changes " +
+                 "need save=true and are never discarded.")]
     public async Task<string> DocClose(
         [Description("Save before closing (the document must already have a file).")] bool save = false,
         [Description("Throw away unsaved changes (owned documents only).")] bool discard = false,

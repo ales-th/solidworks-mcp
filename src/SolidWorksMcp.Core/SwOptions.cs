@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace SolidWorksMcp.Core;
 
-/// <summary>Server configuration (from environment variables; see README "Configuration").</summary>
+/// <summary>Server configuration (from environment variables; see docs/USAGE.md#configuration).</summary>
 public sealed record SwOptions
 {
     /// <summary>
@@ -17,10 +17,10 @@ public sealed record SwOptions
     /// <summary>Launch SOLIDWORKS on the first call if it isn't running (SWMCP_AUTO_LAUNCH=1). Off by default.</summary>
     public bool AutoLaunch { get; init; }
 
-    /// <summary>Enable vba_run / macro_run (SWMCP_VBA=on). Off by default: VBA is unrestricted code execution.</summary>
+    /// <summary>Enable vba_run (SWMCP_VBA=on). Off by default: VBA is unrestricted code execution.</summary>
     public bool EnableVba { get; init; }
 
-    /// <summary>Folders macro_run may load macros from (SWMCP_MACRO_DIRS, ';'-separated). Empty = any local folder.</summary>
+    /// <summary>Legacy, unused option parsed from SWMCP_MACRO_DIRS (';'-separated); no current tool uses it.</summary>
     public IReadOnlyList<string> MacroDirs { get; init; } = [];
 
     /// <summary>Folder for journals, registry, backups and scratch files (SWMCP_DATA_DIR, default %LOCALAPPDATA%\solidworks-mcp).</summary>

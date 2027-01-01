@@ -5,8 +5,8 @@ solidworks-mcp is MIT-licensed (see LICENSE). Binary builds include the followin
 | Component | License | Source |
 |---|---|---|
 | ModelContextProtocol, ModelContextProtocol.Core (2.3.0) | Apache-2.0 | https://github.com/modelcontextprotocol/csharp-sdk |
-| Microsoft.Extensions.Hosting, .Logging, .DependencyInjection, .AI.Abstractions and their dependencies (10.x) | MIT | https://github.com/dotnet/runtime, https://github.com/dotnet/extensions |
-| .NET runtime (self-contained builds only) | MIT | https://github.com/dotnet/runtime |
+| Microsoft.Extensions.Hosting, .Logging, .DependencyInjection and their Microsoft.Extensions.* dependencies (11.0.1); Microsoft.Extensions.AI.Abstractions (10.11.0) | MIT | https://github.com/dotnet/runtime, https://github.com/dotnet/extensions |
+| .NET 11 runtime (self-contained builds only) | MIT | https://github.com/dotnet/runtime |
 
 The Apache License 2.0 text is available at https://www.apache.org/licenses/LICENSE-2.0.
 

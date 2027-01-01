@@ -53,7 +53,7 @@ if ($Dotnet) {
     & dotnet $dll --check-catalog
 }
 if ($LASTEXITCODE -ne 0) {
-    throw 'The tool catalog check failed. If a DLL was blocked ("An Application Control policy has blocked this file"), run the script again: a new build gets a new verdict.'
+    throw 'The tool catalog check failed. If Windows blocked the binary ("An Application Control policy has blocked this file"), allow the app via Windows security settings; if the exe was blocked, rerun with -Dotnet to use the signed dotnet host.'
 }
 
 if (-not $NoRegister) {

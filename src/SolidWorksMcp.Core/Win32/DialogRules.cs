@@ -1,6 +1,6 @@
 namespace SolidWorksMcp.Core.Win32;
 
-/// <summary>The dialog auto-answers the server knows (design §3.5). Each is only active for operations that list it.</summary>
+/// <summary>The dialog auto-answers the server knows (design §3.6). Each is only active for operations that list it.</summary>
 public static class DialogRules
 {
     /// <summary>VBA run-time error box (Continue/End/Debug/Help): capture the text and press End.</summary>

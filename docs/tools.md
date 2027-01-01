@@ -53,7 +53,7 @@ Makes a document active and the session's target. With allowEdit=true, a user do
 
 ### `doc_close` — Close document (destructive)
 
-Closes a document this server owns (or the user allowed). A document with unsaved changes needs save=true or discard=true (discard only for documents this server created). The user's own documents are never closed.
+Closes a document this server owns or an adopted user document (allowed with doc_activate allowEdit=true). Foreign user documents are never closed. An owned document with unsaved changes needs save=true or discard=true; a user's unsaved changes need save=true and are never discarded.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -301,7 +301,7 @@ Screenshot (inline PNG image) of the target document in a standard view, zoomed 
 
 ### `sketch_add` — Add sketch entities
 
-Draws entities in the open sketch, all or nothing. Points: [x,y] sketch mm or [x,y,z] model mm (projected). Kinds and fields: line/centerline {from,to}; polyline {points,closed}; rectangle {corners:[p1,p2]} or {center,widthMm,heightMm}; circle {center,radiusMm|diameterMm}; arc {start,mid,end} or {center,radiusMm,startDeg,endDeg} (CCW); slot {from,to,widthMm}; polygon {center,sides,circumradiusMm|inradiusMm,rotationDeg}; ellipse {center,majorRadiusMm,minorRadiusMm,rotationDeg}; spline {points}; point {at}. Any kind: construction, label. Returns segment names per entity (rectangle sides named) and the contour status (closed loops are needed for extrudes).
+Draws entities in the open sketch, all or nothing. Points: [x,y] sketch mm or [x,y,z] model mm (projected). Kinds and fields: line/centerline {from,to}; polyline {points,closed}; rectangle {corners:[p1,p2]} or {center,widthMm,heightMm}; circle {center,radiusMm|diameterMm}; arc {start,mid,end} or {center,radiusMm,startDeg,endDeg} (CCW); slot {from,to,widthMm}; polygon {center,sides,circumradiusMm|inradiusMm,rotationDeg}; ellipse {center,majorRadiusMm,minorRadiusMm,rotationDeg}; spline {points}; point {at}; text {text,at,heightMm,font}. Any kind: construction, label. Returns segment names per entity (rectangle sides named) and the contour status (closed loops are needed for extrudes).
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

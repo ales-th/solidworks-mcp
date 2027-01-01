@@ -1,12 +1,13 @@
 # solidworks-mcp roadmap
 
-This is the plan from today's state (0.1.0 pre-release, 161 tools) to a 1.0 that covers what an engineering team does in
+This is the plan from today's state (0.1.4, 164 tools in 15 toolsets) to a 1.0 that covers what an engineering team does in
 SOLIDWORKS, and beyond it. It lists what is done, what is open, and every planned work item with its approach, the
 exact check that proves it done, an estimate and a priority. [`docs/DESIGN.md`](docs/DESIGN.md) stays the design reference
 (architecture, conventions, the definition of done); this file is the backlog.
 
 *Audit of 2026-11-05.* **331 work items, about 4,400 hours** in 25 tracks; **about 2,160 hours** (P0 and P1) to reach
-1.0. Totals are computed from the item tables ([effort by track](#effort-by-track)).
+1.0. Totals are computed from the item tables ([effort by track](#effort-by-track)). Fork releases since the audit
+(0.1.1–0.1.4) are recorded in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Contents
 - [How to read this](#how-to-read-this)
@@ -26,8 +27,9 @@ exact check that proves it done, an estimate and a priority. [`docs/DESIGN.md`](
 ## How to read this
 - **Estimates** are focused engineering hours for one maintainer who knows the code base. They include what DESIGN §6.6
   demands of every tool: the implementation, live tests against SOLIDWORKS with an exact oracle, rollback on failure,
-  the tool reference, the skill, the README status table and the catalog budget. API probes that fail are part of the
-  estimate, so items marked 🔬 or ⚠ carry more risk than their number suggests.
+  the tool reference, the skill, the user docs ([`README.md`](README.md), [`docs/USAGE.md`](docs/USAGE.md)) and the
+  catalog budget. API probes that fail are part of the estimate, so items marked 🔬 or ⚠ carry more risk than their
+  number suggests.
 - **Priority:** **P0** first in its track (the release that covers the track starts with them), **P1** needed for 1.0,
   **P2** after 1.0 or when a user asks, **P3** separate SOLIDWORKS products or research.
 - **State:** ⬜ planned · 🟡 partly there (the item says what exists) · 🔬 a probe must settle the API path first ·
@@ -38,9 +40,9 @@ exact check that proves it done, an estimate and a priority. [`docs/DESIGN.md`](
   value read back, a file header, a textbook formula. "Reads back" alone is not an oracle when geometry can be measured.
 
 ## How the audit was done
-1. **The catalog against an engineering project.** The 161 tools were walked through the stages of a project
-   (concept, detail design, validation, documentation, manufacturing, data management, hand-off). Each gap a real project
-   would hit became an item.
+1. **The catalog against an engineering project.** The 161 tools at the time of the audit were walked through the stages of a
+   project (concept, detail design, validation, documentation, manufacturing, data management, hand-off). Each gap a
+   real project would hit became an item.
 2. **The catalog against the SOLIDWORKS API.** A reflection script listed every member of the main interfaces of the
    2025 interop and checked which ones the server's source calls. The table below shows how much of each interface is
    used. A low share does not mean low coverage everywhere: many unused members are older overloads of calls the
@@ -50,7 +52,8 @@ exact check that proves it done, an estimate and a priority. [`docs/DESIGN.md`](
    Of the enum's 128 ids, 8 are used directly; the ones that name a missing capability (tab and slot, swept flange,
    corner relief, structure systems, table and dimension patterns, belt and chain, mate controller, bounding box, …)
    became items.
-4. **Open items already recorded.** DESIGN §7.2 and §7.3, the README's known issues, and every UNRESOLVED line of
+4. **Open items already recorded.** DESIGN §7.2 and §7.3, the known issues in
+   [`docs/USAGE.md`](docs/USAGE.md#known-issues), and every UNRESOLVED line of
    [`docs/solidworks-api-notes.md`](docs/solidworks-api-notes.md).
 5. **Add-in APIs on the test machine** (Simulation, Motion, Costing, Utilities, DimXpert, FeatureWorks, Design Checker,
    Inspection, Toolbox, Routing, Visualize, 3D printing, Document Manager, PDM, eDrawings), as surveyed in the API notes
@@ -80,14 +83,18 @@ exact check that proves it done, an estimate and a priority. [`docs/DESIGN.md`](
 # Part A: where we are
 
 ## Summary
-- **161 tools** in 15 toolsets, each verifying its own effect and rolling back on failure.
-- **Tests:** 425 live tests with exact oracles (run on SOLIDWORKS 2025 SP5 since 0.1.1; 0.1.0 used 2025 SP1.2),
-  248 offline unit tests, 116 offline contract tests, and 6 golden scenarios through the real MCP protocol (plate,
-  enclosure, edit, assembly, drawing, sheet metal), each within a call budget.
+- **Version 0.1.4:** 164 tools in 15 toolsets, each verifying its own effect and rolling back on failure.
+- **Tests:** live tests with exact oracles (run on SOLIDWORKS 2025 SP5 since 0.1.1; 0.1.0 used 2025 SP1.2), offline
+  unit tests, and golden scenarios through the real MCP protocol (plate, enclosure, edit, assembly, drawing, sheet
+  metal). Contract tests live in the SOLIDWORKS-dependent live-tests project and are not run in CI; CI runs the
+  repository guard, Python syntax checks, roadmap totals and offline unit tests. The 0.1.4 changelog records 434 live
+  tests; latest results/status are in [`CHANGELOG.md`](CHANGELOG.md).
 - **Tested on** SOLIDWORKS Premium 2025 SP5 since 0.1.1 (0.1.0 was tested on 2025 SP1.2). Source builds against the
   user's own interop; no binary release yet.
-- **Public** at github.com/soheil-mp/solidworks-mcp, MIT, CI on GitHub (repository guard, offline unit tests).
-- **Built in** 87 commits, 2026-10-22 to 2026-10-31.
+- **Public** at [github.com/ales-th/solidworks-mcp](https://github.com/ales-th/solidworks-mcp) (fork of
+  `soheil-mp/solidworks-mcp`), MIT, CI on GitHub (repository guard, offline unit tests).
+- **History:** started 2026-10-22; upstream base through 2026-11-05, with fork releases 0.1.1–0.1.4 recorded in
+  [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Milestones
 | Milestone | When | What it delivered |
@@ -104,34 +111,30 @@ exact check that proves it done, an estimate and a priority. [`docs/DESIGN.md`](
 | M9 Tier 2 | 2026-10-31 (79fb529) | Configuration tables and display states, fill/trim/extend/untrim surfaces, projected/composite/XYZ curves, wrap/dome/indent, draft/undercut/thickness checks, cavity and core split, section screenshots, subassemblies and SpeedPak, local contacts, mesh convergence, nonlinear statics, study reports, feature recognition, templates per call. |
 
 ## What the tools cover today
-| Area (toolset) | Tools | What works |
-|---|---|---|
-| Session (`session`) | 5 | Connect or launch, status that never hangs (documents, dialogs, recent operations), dialog list and answer, help topics and recipes. |
-| Documents (`documents`) | 10 | New (MMGS whatever the template, company templates per call), open and import (STEP, IGES, Parasolid, SAT, STL) with verified bodies, activate with the edit permission and backup, save in place/as/copy with consent and backups, close, rebuild with What's Wrong, guarded undo, units, Pack and Go. |
-| Inspection (`inspect`) | 15 | Bodies, faces, edges and vertices with ids and filters, feature tree, model summary, mass properties cross-checked, measure, section properties, geometry check, moldability checks (draft, undercut, wall thickness), revision compare, Costing estimate, cut lists, design review, screenshots (with 3D sections). |
-| Sketch (`sketch`) | 18 | Lines, polylines, rectangles, circles, arcs, slots, polygons, ellipses, splines, points, text; 2D and 3D sketches; relations (incl. pierce and merge); driving dimensions without dialogs; trim, extend, offset, fillet, chamfer, mirror, patterns, convert entities, construction toggle, delete, edit, info, DXF/DWG import. |
-| Part features (`features`) | 30 | Extrude (blind, through all, mid plane, draft), revolve (two directions), sweep (guides, twist, circular profile), loft (guides, closed), helix, Hole Wizard (drill, clearance with fits, counterbore, countersink, tapped), fillet (constant, variable, face, full round), chamfer, shell, draft, rib, linear/circular/curve/fill patterns, mirror, modelled and cosmetic threads, split lines, wrap/dome/indent, feature recognition, delete, rename, suppress, rollback, dimensions with tolerances and fits, mold split. |
-| Reference (`reference`) | 5 | Planes (offset, angle, three points, parallel through a point, mid plane, normal to curve), axes, points, coordinate systems, curves (projected, composite, XYZ). |
-| Bodies and surfaces (`bodies`) | 15 | Combine, split, delete/keep, move/copy, save bodies, derived and mirrored parts, direct face editing (delete and heal, offset, move), extruded/revolved/planar/offset/filled surfaces, knit, thicken, trim/extend/untrim. |
-| Sheet metal (`sheetmetal`) | 7 | Base flange, edge flange, miter flange, hem, sketched bend, flatten and fold, flat-pattern DXF/DWG. |
-| Weldments (`weldments`) | 2 | Structural members on 2D/3D sketches, trims, end caps, gussets, weld beads. |
-| Assembly (`assembly`) | 15 | Insert, move, component states and configurations, standard and mechanical mates (limit, symmetric, width, hinge, gear, rack), mate list, interference, patterns and mirror (opposite hand), replace, exploded views, BOM as data (top, parts, indented, CSV), in-context parts, subassemblies formed and dissolved, ISO hardware and fasteners. |
-| Drawing (`drawing`) | 16 | Standard, projected, section, detail, auxiliary, flat-pattern, broken and broken-out views; model and reference dimensions with tolerances and hole callouts; notes; GD&T, datums, surface finish, weld symbols, balloons; BOM, hole, cut-list and revision tables; center marks; sheets, sizes, scales, projection and formats; overview. |
-| Export (`export`) | 2 | STEP (203/214/242), IGES, Parasolid, STL, 3MF, PNG, JPG, eDrawings, PDF, DWG/DXF, each checked from the file; release packages (models, drawings as PDF, flat DXFs, BOM CSV) in one call. |
-| Properties (`properties`) | 15 | Materials (list, set with mass check, custom materials), custom properties (file and configuration), equations and global variables, configurations and display states, configuration tables without Excel, SpeedPak, appearance colours. |
-| Simulation (`simulation`) | 5 | Static (parts and assemblies, pressure, force, gravity, fixed/roller/symmetry/hinge fixtures, local contacts, mesh convergence, nonlinear, reaction balance, Word reports), frequency, buckling, steady thermal, result plots as images, study list and delete. |
-| Automation (`automation`) | 1 | `vba_run`, off by default. |
+**164 tools in 15 toolsets:** session (5), documents (10), inspect (15), sketch (18), features (30), reference (5),
+bodies (15), sheetmetal (7), weldments (4), assembly (15), drawing (16), export (2), properties (15), simulation (6),
+automation (1). They cover sketching and part modelling, direct body and surface edits, sheet metal, weldments with
+custom profile libraries, assemblies, production drawings, import/export and release packages, properties and
+configurations, static and thermal/frequency/buckling simulation with read-only study inspection (`sim_study`), and
+opt-in automation (`vba_run`).
+
+The full, current list with parameters is in [`docs/tools.md`](docs/tools.md), generated by
+`solidworks-mcp --tools-md`. User-facing setup, configuration and caveats are in [`docs/USAGE.md`](docs/USAGE.md).
 
 ## Known limitations today
+User-facing caveats (SOLIDWORKS version support, long-session and drawing behavior, STEP AP242, tapped holes,
+unsupported features, Smart App Control and troubleshooting) are maintained in
+[`docs/USAGE.md#known-issues`](docs/USAGE.md#known-issues) and
+[`docs/USAGE.md#troubleshooting`](docs/USAGE.md#troubleshooting).
+
+Roadmap-relevant limitations:
 - Only SOLIDWORKS 2025 SP5 is tested since 0.1.1 (0.1.0 used 2025 SP1.2); no prebuilt or signed binaries.
 - Experimental (working, but without the full oracle set or with API variants still recorded): `body_combine` add and
   common, `body_split`, `surface_revolve`, `surface_planar`, `surface_offset`, `surface_knit {trySolid}`,
   `sheetmetal_edge_flange`; tapped holes get thread geometry only with `SWMCP_EXPERIMENTAL=1`.
 - Blocked by the API so far: screw mates, sheet-metal jogs, hole series, motion study results, renders, global
   no-penetration contact, the factor-of-safety plot, Toolbox insertion (see [Blocked by the API](#blocked-by-the-api)).
-- Long sessions slow SOLIDWORKS down (hundreds of documents); drawing center marks and model items can stop working in
-  a long session; one test once hung without a dialog.
-- No MCP resources, prompts, elicitation, completions or structured output; stdio transport only.
+- No MCP resources, prompts, elicitation, completions or structured output; stdio transport only (T3).
 
 ---
 
@@ -139,12 +142,13 @@ exact check that proves it done, an estimate and a priority. [`docs/DESIGN.md`](
 
 ## Release plan
 Each release closes when its items are ✅, the full live suite and all golden scenarios pass on a freshly restarted
-SOLIDWORKS, and the README, skill, tool reference and this file are updated.
+SOLIDWORKS, and the README, [`docs/USAGE.md`](docs/USAGE.md), the skill, [`docs/tools.md`](docs/tools.md),
+[`CHANGELOG.md`](CHANGELOG.md) and this file are updated.
 
 | Release | Theme | Scope | Exit criteria |
 |---|---|---|---|
 | **0.2** | Trustworthy | The P0 and P1 items of T0 (M9 carry-over); the P0 items of T1; T2.11, T3.1, T22.1, T23.1 | Every tool verified (no "experimental" left); a rollback test for every state-changing tool; the regression orchestrator runs the suite unattended. |
-| **0.3** | Installable | T2 (API floor, 2024 and 2026 runs, self-contained signed binaries, GitHub Releases, Claude Desktop bundle, client guides) | A user without the .NET SDK installs a signed release in one step; the README's compatibility table has three SOLIDWORKS versions. |
+| **0.3** | Installable | T2 (API floor, 2024 and 2026 runs, self-contained signed binaries, GitHub Releases, Claude Desktop bundle, client guides) | A user without the .NET SDK installs a signed release in one step; the user documentation covers three SOLIDWORKS versions. |
 | **0.4** | Agent-native | T3 (resources, prompts, elicitation, completions, dynamic toolsets, annotated screenshots, session export), T23.5 first eval run | The agent benchmark has a published baseline; capped clients get a working subset. |
 | **0.5** | Modelling depth | P0 and P1 of T4, T5, T6, T7, T8 | Every everyday modelling request in the benchmark is answerable without `vba_run`. |
 | **0.6** | Assemblies and drawings | P0 and P1 of T9, T10, T11 | A production drawing package (views, dimensions laid out, tables, title block) comes from one prompt and passes the drawing checks. |
@@ -188,8 +192,9 @@ SOLIDWORKS, and the README, skill, tool reference and this file are updated.
 ---
 
 ## T0 · Carry-over from M9
-The M9 items that are not done. Three of them were never attempted (fatigue, connectors, the factor-of-safety plot);
-the others were tried and need the new idea named here.
+The M9 items that are not done. Each row's State says where it stands: 🔬 a probe must settle the API path first,
+⚠ tried before and blocked so far, 🟡 partly there, or ⬜ planned. Blocked items name the next idea in
+[Blocked by the API](#blocked-by-the-api).
 
 | ID | Item | Approach (API) | Done when | h | P | State |
 |---|---|---|---|---|---|---|
@@ -323,7 +328,7 @@ rarer feature types.
 | T5.8 | Variable (dimension-driven) patterns | `swFmDimPattern` with per-instance dimension values | Each instance's size measured | 12 | P2 | ⬜ |
 | T5.9 | Chain patterns | `swFmLocalChainPattern` along a closed path | Instances evenly along the chain, link to link | 12 | P2 | ⬜ |
 | T5.10 | Pattern options | Skip instances, vary sketch, pattern bodies instead of features, instances to vary | Skipped instances absent; body patterns add whole bodies | 8 | P1 | ⬜ |
-| T5.11 | Mirror bodies and faces | `InsertMirrorFeature2` with bodies (done 0.1.4, merge option) and faces (open) | The mirrored body's volume and box reflected; mirrored faces become reflected surface faces | 4 | P1 | 🟡 |
+| T5.11 | Mirror bodies and faces | `InsertMirrorFeature2` with bodies (done 0.1.4, 2027-01-01, commit 88ad812; merge option) and faces (open) | The mirrored body's volume and box reflected; mirrored faces become reflected surface faces | 4 | P1 | 🟡 |
 | T5.12 | Advanced holes | `AdvancedHole2`: near- and far-side counterbores and countersinks, stacked elements | Each element's diameter and depth measured | 16 | P2 | ⬜ |
 | T5.13 | More Hole Wizard types and ends | Slot holes, pipe taps, legacy holes, up-to-surface and up-to-next ends, holes on curved faces, positions by a sketch with dimensions | Slot length and width measured; hole ends coincident with the target | 16 | P2 | ⬜ |
 | T5.14 | More thread standards | Inch UNC/UNF, pipe NPT/BSP, trapezoidal, left-hand, in `feature_thread` and Hole Wizard | Pitch and major diameter measured against the standard | 12 | P1 | ⬜ |
@@ -395,7 +400,7 @@ structure systems and weldment drawings.
 
 | ID | Item | Approach (API) | Done when | h | P | State |
 |---|---|---|---|---|---|---|
-| T8.1 | Profile libraries and custom profiles | Every installed standard and size listed; save a sketch as a custom profile in the weldment profile folder | A member's section area equals the profile's | 12 | P1 | ✅ |
+| T8.1 | Profile libraries and custom profiles | Every installed standard and size listed; save a sketch as a custom profile in the weldment profile folder | A member's section area equals the profile's | 12 | P1 | ✅ 0.1.3 (7fbacb8, 2026-12-30) |
 | T8.2 | Member options | Profile rotation, mirroring, pierce point, merged arcs, per-corner treatments, gaps | Each option measured on the member's end faces | 12 | P1 | 🟡 |
 | T8.3 | Structure systems | `swFmStrctSys*` (2022 and later): primary and secondary members from points and planes, corner management groups | Members where the system puts them; corner trims measured | 24 | P2 | ⬜ |
 | T8.4 | Sub-weldments and cut-list editing | Sub-weldment folders, custom cut-list properties per item | Properties read back per item | 8 | P1 | ⬜ |
@@ -706,8 +711,9 @@ What was tried, why it failed and the next idea. Each has an item above.
 ## Keeping this roadmap current
 - When an item starts, its approach is refined in DESIGN (a milestone section, as for M8 and M9) and its probes land in
   the API notes.
-- When an item is done: ✅ with the date and commit in its State column, the README status table and the changelog
-  updated, the effort table recomputed with `python tools/roadmap_totals.py` (CI runs it with `--check`, which also
-  rejects malformed rows and duplicate ids).
+- When an item is done: ✅ with the date and commit in its State column, [`CHANGELOG.md`](CHANGELOG.md) updated, and
+  the effort table recomputed with `python tools/roadmap_totals.py` (CI runs it with `--check`, which also rejects
+  malformed rows and duplicate ids). If the change affects users, update [`docs/USAGE.md`](docs/USAGE.md) and the
+  skill; if it changes the tool catalog, regenerate [`docs/tools.md`](docs/tools.md).
 - New items get the next free ID in their track and an oracle; items without an oracle are not ready to start.
 - At each release, the release plan's row is closed and the next one refined.

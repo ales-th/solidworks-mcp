@@ -1,5 +1,8 @@
 """Small MCP stdio client used by the smoke and scenario scripts.
 
+The default protocol is the 2025-06-18 pass used by the current smoke script; the 2026-07-28 handshake is not
+implemented here yet (docs/mcp-sdk-notes.md §11).
+
     from mcp_client import McpClient
     with McpClient(exe, env={"SWMCP_VBA": "on"}) as c:
         tools = c.list_tools()

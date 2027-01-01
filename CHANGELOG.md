@@ -45,8 +45,8 @@
   anything or loading the add-in - type, configuration, mesh state/counts/quality/element size/mesh controls, beam
   bodies, materials with properties, fixtures, decoded force/pressure/gravity/thermal loads (other kinds by name),
   contacts, static solver options and the results flag.
-- Docs: verified Simulation study-reading recipes in `docs/solidworks-api-notes.md` §19; tool reference regenerated
-  (162 tools); README updated.
+- Docs: verified Simulation study-reading recipes in `docs/solidworks-api-notes.md` §14 (Reading a saved Simulation
+  study); tool reference regenerated (162 tools); README updated.
 - Tested on SOLIDWORKS 2025 SP5 (since 0.1.1; 0.1.0 was tested on SOLIDWORKS 2025 SP1.2).
 
 ## 0.1.1 (2026-12-30)
@@ -75,60 +75,23 @@
   - verified feature creation with automatic rollback;
   - entity references by id, point, query and name;
   - compact input schemas (the EntityRef fields are explained once, in the server instructions).
-- Tools (161):
-  - session: `sw_status`, `sw_connect`, `sw_help`, `dialog_list`, `dialog_respond`;
-  - documents: `doc_new` (part, assembly, drawing), `doc_open` (native files and STEP/IGES/Parasolid/SAT/STL imports),
-    `doc_list`, `doc_activate`, `doc_save`, `doc_close`, `doc_rebuild`, `doc_undo`, `doc_units_set`, `doc_pack` (Pack and Go,
-    the copies referencing each other);
-  - inspection: `model_info`, `feature_list`, `face_list`, `edge_list`, `vertex_list`, `body_list`, `model_measure`,
-    `model_mass`, `model_section` (area, centroid, principal second moments, section moduli), `model_check` (also draft,
-    undercut and wall thickness by ray casts), `model_review`
-    (rebuild errors, sketch definition, suppressed features, material, components and mates in one report), `model_compare`
-    (two revisions: measures, features, dimensions), `model_cost` (SOLIDWORKS Costing), `model_cut_list` (weldment and
-    sheet-metal cut lists), `view_screenshot` (also with a 3D section);
-  - sketch: `sketch_start`, `sketch_add` (also text), `sketch_import` (DXF/DWG into a sketch), `sketch_finish`, `sketch_edit`, `sketch_info`, `sketch_dimension_add`,
-    `sketch_relation_add`, `sketch_trim`, `sketch_extend`, `sketch_offset`, `sketch_fillet`, `sketch_chamfer`,
-    `sketch_pattern`, `sketch_mirror`, `sketch_convert`, `sketch_construction_set`, `sketch_delete`;
-  - features: `feature_extrude`, `feature_revolve`, `feature_sweep`, `feature_loft`, `feature_fillet` (constant, variable,
-    face, full round), `feature_split_line`, `feature_thread` (modelled ISO metric threads), `feature_pattern_curve`,
-    `feature_pattern_fill`,
-    `feature_chamfer`, `feature_shell`, `feature_hole`, `feature_draft`, `feature_rib`, `feature_helix`,
-    `feature_thread_cosmetic`, `feature_pattern_linear`, `feature_pattern_circular`, `feature_mirror`,
-    `feature_deform` (wrap, dome, indent), `mold_split` (cavity and core with shrinkage), `feature_recognize`
-    (FeatureWorks on imported bodies),
-    `feature_info`, `feature_delete`, `feature_suppress_set`, `feature_rename`, `feature_rollback`,
-    `dimension_list`, `dimension_set`, `dimension_tolerance_set` (bilateral, limit, symmetric, basic, min/max, ISO fits);
-  - reference geometry: `ref_plane`, `ref_axis`, `ref_point`, `ref_coordsys`, `ref_curve` (projected, composite, XYZ);
-  - bodies and surfaces: `body_move`, `body_delete`, `body_combine`, `body_split`, `face_edit` (delete and heal, offset,
-    move faces of any body, imported ones too), `surface_extrude`,
-    `surface_revolve`, `surface_planar`, `surface_offset`, `surface_knit`, `surface_thicken`, `surface_fill`, `surface_trim`
-    (trim, extend, untrim), `body_save` (bodies as parts,
-    with an assembly of them), `part_derive` (insert a part; mirror into a new part);
-  - sheet metal: `sheetmetal_base_flange`, `sheetmetal_edge_flange`, `sheetmetal_miter_flange` (around corners and
-    closed trays), `sheetmetal_hem`, `sheetmetal_bend` (sketched bend), `sheetmetal_flatten`, `sheetmetal_export_flat`;
-  - weldments: `weldment_member` (structural members along 2D or 3D sketch lines), `weldment_finish` (trim/extend,
-    end caps, gussets, weld beads);
-  - assembly: `asm_part_new` (a new part in the assembly's frame, or in context of a face), `asm_insert`, `asm_mate_add` (also limit distance/angle, symmetric, width, hinge, gear and rack-and-pinion
-    mates), `asm_mate_list`, `asm_component_list`, `asm_component_set`,
-    `asm_component_move`, `asm_interference`, `asm_replace`, `asm_pattern` (linear, circular, mirror, opposite-hand parts),
-    `asm_explode` (exploded views), `asm_bom` (bill of materials as data or CSV: top level, parts only, indented),
-    `hardware_part` (ISO 4762, 4017, 4032, 7089, 8734 and ISO 15 parts from their tables, without Toolbox), `asm_fastener`
-    (screws into holes by their centres, with washers and nuts, mated and seated; the bolt length through a nut),
-    `asm_structure` (form and dissolve subassemblies);
-  - drawing: `drw_sheet_setup`, `drw_sheet_add`, `drw_views_standard`, `drw_view_projected`, `drw_view_section`, `drw_view_detail`,
-    `drw_view_add` (flat-pattern and auxiliary views), `drw_view_edit` (broken views, broken-out sections),
-    `drw_dimensions_auto`, `drw_dimension_add` (also hole callouts), `drw_note_add`, `drw_annotation_add` (datum, surface finish, tolerance frame, weld symbol,
-    balloons), `drw_table_add` (hole, weldment cut-list and revision tables), `drw_bom_add`, `drw_center_marks`, `drw_info`;
-  - export: `model_export`, `model_export_all` (release package: a STEP per model, a PDF per drawing, a flat DXF per
-    sheet-metal part, the BOM);
-  - properties: `material_list`, `material_set`, `material_add` (custom materials), `prop_list`, `prop_set`, `prop_delete`, `equation_list`,
-    `equation_set`, `equation_delete`, `config_list`, `config_add`, `config_activate`, `config_delete` (also display states),
-    `config_table` (design-table style: dimensions, suppression, properties, material and component configurations per
-    configuration, each rebuilt and read back), SpeedPak configurations, `appearance_set`;
-  - simulation: `sim_static` (parts and assemblies; fixed, roller, symmetry, hinge fixtures; pressure, force, gravity
-    loads; local contact sets; mesh convergence; the nonlinear solver; Word reports), `sim_run` (natural frequencies, buckling load factors, steady-state thermal), `sim_plot` (result plots as images),
-    `sim_list`, `sim_delete`;
-  - automation: `vba_run` (off by default).
+- Tools (161 at release; see [`docs/tools.md`](docs/tools.md) for the current 164-tool reference with parameters):
+  - session, documents and inspection: connection/status, dialogs, help; new/open/save/close/rebuild/undo/units/Pack
+    and Go; model, feature, face, edge, vertex and body listings; measure, mass, section properties, geometry check,
+    design review, revision compare, Costing, cut lists and screenshots (with 3D sections);
+  - sketch, features and reference geometry: 2D/3D sketch creation and editing, dimensions, relations and tolerances;
+    extrude, revolve, sweep, loft, helix, fillets, chamfer, shell, Hole Wizard holes, draft, rib, threads, patterns,
+    mirror, split lines, wrap/dome/indent, mold split, feature recognition and feature management; planes, axes, points,
+    coordinate systems and curves;
+  - bodies, surfaces, sheet metal and weldments: move/delete/combine/split bodies, direct face editing, surface tools,
+    saved/derived/mirrored bodies; flanges, hems, bends, flatten and flat-pattern DXF; structural members, trims, end
+    caps, gussets and weld beads;
+  - assembly and drawing: insert, mates, components, interference, replace, patterns/mirror, exploded views, BOM, ISO
+    hardware and fasteners, subassemblies and in-context parts; drawing sheets/views, dimensions, annotations, tables
+    and BOMs;
+  - export, properties, simulation and automation: STEP/IGES/Parasolid/STL/3MF/images, drawings to PDF/DWG/DXF and
+    release packages; materials (including custom), properties, equations, configurations, config tables, display states
+    and appearance; static, frequency, buckling and thermal studies with plots; `vba_run` (off by default).
 - Tests: unit tests, offline contract tests, live tests per area with exact oracles, and `tools/mcp_smoke.py` with the
   golden scenarios (plate, enclosure, edit, assembly, drawing, sheet metal).
 - Install: `tools/install.ps1` publishes into a versioned folder and registers the server with Claude Code; when Smart
